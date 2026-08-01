@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+uploads/
+neptune_data.json
+*.log
+*.exe
