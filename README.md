@@ -2,6 +2,12 @@
 
 Neptune AI is a chat app where a human operator writes the answers. There is no automatic model behind it. The server uses Node.js built-ins only, so there is nothing to install and no build step.
 
+## Documentation
+
+- [ARCHITECTURE.md](docs/ARCHITECTURE.md) — data model, HTTP API, auth, reply flow, claims, persistence, invariants.
+- [FRONTEND.md](docs/FRONTEND.md) — DOM, client state, rendering, motion, and browser flows.
+- [OPERATIONS.md](docs/OPERATIONS.md) — WispByte setup, GitHub updates, tokens, backups, troubleshooting.
+
 ## Run
 
 ```bash
