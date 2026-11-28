@@ -162,6 +162,7 @@ Re-entrancy is guarded by `refreshing`, `loadingList`, and `pendingPolling`. Win
 5. `heartbeatClaim()` refreshes the claim every 15 seconds while it is still the active conversation.
 6. Claims are released on conversation switch, new chat, replace, successful reply, sign-out, `pagehide` (with `keepalive`), and via **More → Release reply claim…**. MAIN can release anyone's claim; others only their own.
 7. `syncClaimFromList()` reconciles claim data coming from `/api/admin/conversations` after each list load.
+8. MAIN-only override: when another identity holds the active claim, More → **Take over reply…** opens an in-app confirmation, force-releases that claim, then claims the reply as MAIN. The other operator sees MAIN's claim and is blocked by the normal polling path; there is no separate queue mechanism.
 
 Do not remove the 409 handling or the release list: the server enforces the claim independently, so a stale client would otherwise get rejected replies.
 
@@ -278,6 +279,14 @@ JS-generated nodes contractually consumed by CSS:
 - `.composer-area` is centered at the same `760px` width. In empty state it is moved into `#composer-slot`.
 - Overlay z-order: scrim 30, drawer 40, menu 60, gates 70, modal 75, toast 80, lightbox 90.
 - Breakpoints: 900 px (compact padding), 720 px (sidebar becomes drawer, mobile menu appears), 480 px (compact header, messages, composer, gate, hero).
+
+### Portrait and touch
+
+Beyond the width breakpoints, `(orientation: portrait) and (max-width: 720px)` makes the hero fluid (`--hero-w: min(216px, 58vw)`) and tightens landing/composer/chip spacing. `(max-height: 480px)` caps the hero at `min(180px, 34vh)`, compacts the topbar/notice, keeps the transcript scrollable, and keeps modals within `100dvh`.
+
+Under `(hover: none) and (pointer: coarse)`, interactive controls get at least 44×44 px tap targets, `touch-action: manipulation`, transparent tap highlight, and flat `:active` feedback. `.transcript` and `.landing` use `overscroll-behavior: contain`. Safe-area variables derived from `env(safe-area-inset-*)` are applied to topbar, notice, sidebar foot, composer, landing, gates, modal, toast, and lightbox. Phone-width inputs use 16 px font to prevent iOS focus zoom. No swipe gestures are added.
+
+The keyboard is handled by the `100dvh` shell plus an intact `min-height:0` flex chain; there is no `visualViewport` tracker.
 
 ### Operator and visitor scoping
 

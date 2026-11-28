@@ -1472,9 +1472,15 @@
         showToast('Type the replacement answer.');
       } });
       items.push.apply(items, operatorMenuItems(anchor));
-      if (state.activeClaim && isMineClaim(state.activeClaim)) {
+      const effectiveClaim = activeClaimFor(current);
+      const mineClaim = !!(state.activeClaim && isMineClaim(state.activeClaim));
+      if (mineClaim || (isMain() && effectiveClaim && !isMineClaim(effectiveClaim))) {
         items.push({ labelText: 'Reply' });
-        items.push({ label: 'Release reply claim…', action: () => releaseClaimModal(anchor) });
+        if (mineClaim) {
+          items.push({ label: 'Release reply claim…', action: () => releaseClaimModal(anchor) });
+        } else {
+          items.push({ label: 'Take over reply…', action: () => takeoverClaimModal(anchor, effectiveClaim) });
+        }
       }
       items.push({ labelText: 'Notifications' });
       items.push({ label: 'Enable notifications…', action: () => notificationModal(anchor) });
@@ -2029,6 +2035,65 @@
       primary: async () => {
         await releaseActiveClaim();
         showToast('Reply claim released.');
+        return true;
+      }
+    });
+  }
+
+  function takeoverClaimModal(trigger, claim) {
+    if (!isMain() || !claim || isMineClaim(claim)) return;
+    const messageId = String(claim.messageId || '');
+    const conversationId = String(state.activeId || '');
+    const owner = String(claim.identityName || 'Another operator');
+    openModal({
+      title: 'Take over reply',
+      helper: 'MAIN takes over this reply from ' + owner + '. ' + owner
+        + ' is blocked until MAIN finishes or releases the claim.',
+      showField: false,
+      primaryLabel: 'Take over',
+      trigger: trigger,
+      primary: async () => {
+        if (!isMain() || !state.adminKey || !messageId) {
+          showToast('You cannot take over this reply.');
+          return true;
+        }
+        if (state.claimBusy) {
+          showToast('A claim change is still in progress. Try again.');
+          return false;
+        }
+        if (state.replaceTarget) {
+          showToast('Finish the replacement answer first.');
+          return true;
+        }
+        if (String(state.activeId) !== conversationId) {
+          showToast('That chat is no longer open.');
+          return true;
+        }
+        const conv = state.conversations.find((item) => String(item.id) === String(conversationId));
+        const pending = state.messages.find((m) => m.role === 'assistant' && m.pending === true
+          && String(m.id) === messageId);
+        if (!pending) {
+          state.activeClaim = null;
+          if (conv) conv.claim = null;
+          refreshClaimViews();
+          showToast('That reply is already answered.');
+          return true;
+        }
+        await releaseClaimFor(messageId);
+        if (String(state.activeId) !== conversationId) return true;
+        state.activeClaim = null;
+        if (conv) conv.claim = null;
+        refreshClaimViews();
+        await claimPending(conversationId);
+        if (String(state.activeId) !== conversationId) return true;
+        const mine = !!(state.activeClaim && isMineClaim(state.activeClaim)
+          && String(state.activeClaim.messageId) === messageId);
+        if (conv) {
+          conv.claim = state.activeClaim && String(state.activeClaim.messageId) === messageId
+            ? state.activeClaim : null;
+        }
+        refreshClaimViews();
+        showToast(mine ? 'You took over the reply.' : 'That reply is already answered or claimed by someone else.');
         return true;
       }
     });
