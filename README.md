@@ -115,12 +115,12 @@ If the store file is damaged, the server logs a warning and starts with empty da
 
 ## Updating on WispByte from GitHub
 
-Source code lives at `https://github.com/notmicrosoft2000-cmd/neptune-ai`. The repo contains only code: `data/` and `.env` are ignored, so live chats and operator tokens are never uploaded and never overwritten by a pull.
+Source code lives at `https://github.com/notmicrosoft2000-cmd/neptune-ai`. The repo is public so WispByte can clone it without GitHub credentials. It contains only code: `data/` and `.env` are ignored, so live chats and operator tokens are never uploaded and never overwritten by a pull.
 
 Use this startup command in WispByte. It clones the repo on first boot, pulls updates on later boots, then starts the app:
 
 ```bash
-if [ ! -d /home/container/.git ]; then git clone -b main https://github.com/notmicrosoft2000-cmd/neptune-ai.git /tmp/neptune-src && cp -a /tmp/neptune-src/. /home/container/ && rm -rf /tmp/neptune-src; else git -C /home/container pull --ff-only; fi; if [ -f /home/container/package.json ]; then /usr/local/bin/npm install; fi; PORT=12105 ADMIN_KEY='replace-with-your-token' /usr/local/bin/node /home/container/server.js
+rm -rf /tmp/neptune-src; if [ ! -d /home/container/.git ]; then git clone -b main https://github.com/notmicrosoft2000-cmd/neptune-ai.git /tmp/neptune-src && cp -a /tmp/neptune-src/. /home/container/ && rm -rf /tmp/neptune-src; else git -C /home/container pull --ff-only; fi; if [ -f /home/container/package.json ]; then /usr/local/bin/npm install; fi; PORT=12105 ADMIN_KEY='replace-with-your-token' /usr/local/bin/node /home/container/server.js
 ```
 
 To ship an update: commit and push on the local machine, then restart the WispByte server. The console will show the pull.

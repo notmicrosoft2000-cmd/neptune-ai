@@ -38,10 +38,10 @@ Free plan, Node.js image, 512 MB RAM, 1 GB disk, no card required. The process r
 
 1. Create a free Node.js server.
 2. Open **Console → Server info → Address** and note the allocated port. Example: `12105`.
-3. In **Startup → Startup Command**, use the GitHub bootstrap command:
+3. In **Startup → Startup Command**, use the GitHub bootstrap command. The repo must be public for this anonymous clone; if it is private, WispByte will stop at `Username for 'https://github.com'`.
 
 ```bash
-if [ ! -d /home/container/.git ]; then git clone -b main https://github.com/notmicrosoft2000-cmd/neptune-ai.git /tmp/neptune-src && cp -a /tmp/neptune-src/. /home/container/ && rm -rf /tmp/neptune-src; else git -C /home/container pull --ff-only; fi; if [ -f /home/container/package.json ]; then /usr/local/bin/npm install; fi; PORT=12105 ADMIN_KEY='replace-with-your-token' /usr/local/bin/node /home/container/server.js
+rm -rf /tmp/neptune-src; if [ ! -d /home/container/.git ]; then git clone -b main https://github.com/notmicrosoft2000-cmd/neptune-ai.git /tmp/neptune-src && cp -a /tmp/neptune-src/. /home/container/ && rm -rf /tmp/neptune-src; else git -C /home/container pull --ff-only; fi; if [ -f /home/container/package.json ]; then /usr/local/bin/npm install; fi; PORT=12105 ADMIN_KEY='replace-with-your-token' /usr/local/bin/node /home/container/server.js
 ```
 
 Replace `12105` with the allocated port and `replace-with-your-token` with the MAIN token. Hardcoding both in the command is deliberate: the WispByte Node egg does not reliably inject `PORT` or `ADMIN_KEY` from its variable panel into this process.
