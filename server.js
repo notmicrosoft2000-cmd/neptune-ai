@@ -690,6 +690,11 @@ async function handlePostMessage(req, res, id) {
   const body = await readJsonBody(req);
   const conversation = requireConversationOwner(id, body.userId);
   requireActiveUser(body.userId, conversation);
+  // A visitor gets one pending assistant reply per conversation. Check before
+  // creating anything so a rejected post cannot leave an orphan user message.
+  const existingPending = indexedValues(messages).find((entry) =>
+    entry.value.conversationId === id && entry.value.role === 'assistant' && entry.value.pending === true);
+  if (existingPending) fail(409, 'Wait for the current reply before sending another message.');
   const { text, images } = validateTextAndImages(body.text, body.images);
   const now = new Date().toISOString();
   const assistantAt = new Date(Date.now() + 1).toISOString();

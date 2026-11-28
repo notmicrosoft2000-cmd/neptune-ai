@@ -141,6 +141,10 @@ api(path, options)
 
 `sendMessage()` ensures a conversation exists (creating one when needed), validates text/images, posts to the visitor or operator endpoint, and clears the composer. Operator replies go through `sendOperator()` which can post a new answer, replace an existing one, or send a proactive message via `/api/admin/send`. On a 409 with a claim, the client adopts the claim and updates the UI instead of showing an error toast.
 
+### One pending reply per conversation (visitors)
+
+`visitorHasPendingReply()` checks the active conversation's `state.messages` for an assistant message with `pending === true`, mirroring the server's guard. While it is true, `#send-button` is disabled with label `Waiting` and aria-label `Waiting for the current reply before sending another message`, even when the draft has content; the visitor can keep typing and attaching but Enter, submit, and click all early-return with the same inline `#composer-error` message and no API call. This is per conversation: switching to another chat with no pending reply restores Send. There is deliberately no visitor cancel/stop-generation control — visitors wait for the reply rather than cancelling it, avoiding a race with operator claims. Reveal playback still takes precedence (`Stop`), and operator claim blocking is unchanged. `renderMessages()` also calls `updateSendState()`, so the disabled state clears as soon as polling (`refreshMessages()`) sees the answer resolve; the reveal `Stop` control is preserved throughout. Custom `thinkingText` is untouched: it remains the thinking/composer-mode label.
+
 Attachments are read as data URLs with `readImage()`, capped at 4 MiB and filtered by `IMAGE_TYPE`; `safeImage()` re-checks the data-URL whitelist at render time and in the lightbox. Do not weaken these regexes.
 
 ## Polling (`:2482-2488`)
@@ -218,6 +222,7 @@ Do not remove the 409 handling or the release list: the server enforces the clai
 15. Keep scroll thresholds distinct: 120 px for `stickToBottom`, 240 px for the scroll-to-bottom button.
 16. Keep validation limits aligned with the server: thinking ≤140, notice ≤500, public notice ≤300, ≤24 presets of ≤500, name ≤40.
 17. UI strings are exact where tests may depend on them: `You’re replying` (curly apostrophe), `Neptune AI / <model>`, and share links `origin + (/admin|/) + '?c=' + id`.
+18. Keep the visitor single-pending-reply guard: `Waiting` + disabled Send (except during reveal `Stop`), an inline error with no API call on submit, and refresh of the state via `renderMessages()`. Never add a visitor cancel action for pending questions.
 
 ## DOM reference
 

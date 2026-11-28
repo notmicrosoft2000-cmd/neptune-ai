@@ -1068,6 +1068,9 @@
     else els.transcript.scrollTop = previousScroll;
     updateScrollButton();
     updateComposerMode();
+    // Pending replies resolve through refreshMessages() -> renderMessages();
+    // during reveal this keeps the Stop control in place.
+    updateSendState();
   }
 
   function messageNode(message) {
@@ -1255,6 +1258,11 @@
 
   /* ---------- composer ---------- */
 
+  // Only the active conversation's messages are held in state.messages.
+  function visitorHasPendingReply() {
+    return !IS_OPERATOR && state.messages.some((m) => m.role === 'assistant' && m.pending === true);
+  }
+
   function updateSendState() {
     const hasContent = !!els.draft.value.trim() || state.attachments.length > 0;
     const blocked = IS_OPERATOR && state.activeClaimOther;
@@ -1267,9 +1275,15 @@
       return;
     }
     els.sendButton.type = 'submit';
+    els.sendIcon.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg>';
+    if (visitorHasPendingReply()) {
+      els.sendButton.disabled = true;
+      els.sendLabel.textContent = 'Waiting';
+      els.sendButton.setAttribute('aria-label', 'Waiting for the current reply before sending another message');
+      return;
+    }
     els.sendButton.disabled = !hasContent || state.sending || blocked;
     els.sendLabel.textContent = state.sending ? 'Sending' : blocked ? 'Waiting' : 'Send';
-    els.sendIcon.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg>';
     els.sendButton.setAttribute('aria-label', blocked
       ? 'Waiting for the other operator to finish'
       : state.sending ? 'Sending message' : 'Send message');
@@ -1371,6 +1385,11 @@
   async function sendMessage() {
     if (state.sending || !state.userId && !IS_OPERATOR) return;
     if (IS_OPERATOR && state.activeClaimOther) return;
+    if (visitorHasPendingReply()) {
+      setError(els.composerError, 'Wait for the current reply before sending another message.');
+      updateSendState();
+      return;
+    }
     const text = els.draft.value.trim();
     const images = state.attachments.map((attachment) => attachment.src);
     if (!text && !images.length) return;

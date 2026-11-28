@@ -156,7 +156,7 @@ All JSON responses use `application/json; charset=utf-8` and `Cache-Control: no-
 | `PATCH /api/conversations/:id` | Rename/pin/archive/model | `{userId, title?, pinned?, archived?, model?}` | `{conversation}` |
 | `DELETE /api/conversations/:id` | Delete chat and its messages | `?userId` | `{ok:true}` |
 | `GET /api/conversations/:id/messages` | Read transcript | `?userId` | `{messages, thinkingText}` |
-| `POST /api/conversations/:id/messages` | Ask a question | `{userId, text?, images?}` | `{userMessage, assistantMessage}` — assistant is pending |
+| `POST /api/conversations/:id/messages` | Ask a question | `{userId, text?, images?}` | `{userMessage, assistantMessage}` — assistant is pending; `409` if that conversation already has a pending reply |
 | `PATCH /api/messages/:id` | Edit a user question | `{userId, text}` | `{message, reply}`; resets paired reply |
 | `POST /api/messages/:id/regenerate` | Re-ask an assistant placeholder | `{userId}` | `{message}`; resets pending state in place |
 | `POST /api/messages/:id/feedback` | Vote on an answer | `{userId, vote}` | `{ok, vote}` |
@@ -207,15 +207,24 @@ All JSON responses use `application/json; charset=utf-8` and `Cache-Control: no-
 
 ```text
 1. Visitor posts POST /api/conversations/:id/messages
-2. Server stores user message and an assistant placeholder with pending:true
+2. Server rejects with 409 "Wait for the current reply before sending another message."
+   if that conversation already has an assistant message with pending:true; no
+   messages are created on rejection. Pending is per conversation, not per visitor.
+3. Server stores user message and an assistant placeholder with pending:true
    and replyId link; assistant createdAt = user createdAt + 1ms; persist()
-3. Operator UI polls GET /api/admin/pending and GET /api/admin/conversations
-4. Operator opens the chat -> client POST /api/admin/claims {messageId}
-5. Other operators see "<name> is replying" and cannot send
-6. Operator types the answer -> POST /api/admin/reply {id, answer}
-7. Server verifies claim, sets text/pending=false/answeredAt, clears claim, persist()
-8. Visitor's poll sees the answer; thinking animation stops
+4. Operator UI polls GET /api/admin/pending and GET /api/admin/conversations
+5. Operator opens the chat -> client POST /api/admin/claims {messageId}
+6. Other operators see "<name> is replying" and cannot send
+7. Operator types the answer -> POST /api/admin/reply {id, answer}
+8. Server verifies claim, sets text/pending=false/answeredAt, clears claim, persist()
+9. Visitor's poll sees the answer; thinking animation stops and Send re-enables
 ```
+
+Visitors wait for the pending reply rather than cancelling it: there is no
+visitor cancel/stop-generation action. Only a MAIN operator can force-release a
+claim, and edit/regenerate reset a placeholder in place; none of those create a
+second pending reply. Operator endpoints (`/api/admin/reply`, `/api/admin/send`,
+claims) do not run this guard.
 
 Notification behavior is client-side: the operator loop records a baseline of pending ids on first fetch, then alerts only for genuinely new ids, with in-app toasts plus optional Web Notification and sound.
 
@@ -263,6 +272,7 @@ Notification behavior is client-side: the operator loop records a baseline of pe
 13. Visitor endpoints have no real auth — any holder of `userId` can act as that visitor. Tightening this must preserve the operator sentinel.
 14. `?key=` is accepted by every admin endpoint; removing it breaks any client or test using query auth.
 15. Claims are not persisted and must never be written into `store.json`.
+16. At most one assistant reply with `pending === true` per conversation. `handlePostMessage` (`:689`) checks before creating either message and answers `409` with the wait message; the client disables Send with `Waiting` instead of offering a cancel action. The limit is per conversation, so a visitor may have pending replies in other conversations at the same time. Operator reply/send and edit/regenerate paths are exempt.
 
 ## How to extend safely
 
