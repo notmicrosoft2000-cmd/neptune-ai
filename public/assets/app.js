@@ -46,7 +46,7 @@
     appShell: $('app-shell'), main: $('main'), sidebar: $('sidebar'), sidebarToggle: $('sidebar-toggle'),
     newChat: $('new-chat'), search: $('search'), searchButton: $('search-button'),
     visitorFilterWrap: $('visitor-filter-wrap'), visitorFilter: $('visitor-filter'),
-    newOperatorChat: $('new-operator-chat'), groups: $('conversation-groups'),
+    newOperatorChat: $('new-operator-chat'), claimNext: $('claim-next'), groups: $('conversation-groups'),
     sidebarEmpty: $('sidebar-empty'), archiveToggle: $('archive-toggle'),
     themeButton: $('theme-button'), settingsButton: $('settings-button'),
     profileButton: $('profile-button'), profileAvatar: $('profile-avatar'),
@@ -128,7 +128,14 @@
     activeClaim: null,
     activeClaimOther: false,
     claimBusy: false,
-    heartbeatBusy: false
+    heartbeatBusy: false,
+    eventSource: null,
+    eventSourceKey: '',
+    eventReconnectTimer: null,
+    eventBackoff: 1000,
+    responseStage: null,
+    responseStageTimer: null,
+    responseStageDoneTimer: null
   };
 
   /* ---------- utilities ---------- */
@@ -272,17 +279,21 @@
     const next = typeof value === 'string' && value.trim() ? value : DEFAULT_THINKING;
     if (next === state.thinkingText) return;
     state.thinkingText = next;
-    if (!IS_OPERATOR) updateComposerMode();
+    if (!IS_OPERATOR) {
+      if (state.responseStage === 'thinking' || state.responseStage === 'received') syncResponseStageUi();
+      else updateComposerMode();
+    }
     const nodes = Array.from(document.querySelectorAll('.thinking__text'));
+    const shouldShowThinkingText = IS_OPERATOR || state.responseStage === 'received' || state.responseStage === 'thinking';
     if (!nodes.length || !animate || reducedMotion()) {
-      nodes.forEach((node) => { node.textContent = next; });
+      nodes.forEach((node) => { if (shouldShowThinkingText) node.textContent = next; });
       return;
     }
     nodes.forEach((node) => {
       node.classList.add('is-changing');
       setTimeout(() => {
         if (!node.isConnected) return;
-        if (state.thinkingText === next) node.textContent = next;
+        if (state.thinkingText === next && (IS_OPERATOR || state.responseStage === 'received' || state.responseStage === 'thinking')) node.textContent = next;
         node.classList.remove('is-changing');
       }, 180);
     });
@@ -778,6 +789,7 @@
     if (IS_OPERATOR) releaseActiveClaim();
     cancelReveal();
     clearAllTimers();
+    setResponseStage(null);
     state.activeId = null;
     state.awaitingMessages = false;
     state.messages = [];
@@ -864,6 +876,7 @@
     }
     cancelReveal();
     clearAllTimers();
+    setResponseStage(null);
     state.activeId = String(id);
     state.awaitingMessages = true;
     state.messages = [];
@@ -916,6 +929,7 @@
       }
       state.awaitingMessages = false;
       renderMessages({ forceBottom: true });
+      syncResponseStageFromState();
       if (IS_OPERATOR) claimPending(id);
       const saved = state.scrollPositions.get(id);
       if (typeof saved === 'number') requestAnimationFrame(() => { els.transcript.scrollTop = saved; });
@@ -962,6 +976,7 @@
 
   function handleAnswer(message) {
     const key = String(message.id);
+    if (!IS_OPERATOR) setResponseStage('arriving');
     state.knownIds.add(key);
     state.pendingIds.delete(key);
     state.pendingVisual.add(key);
@@ -982,9 +997,11 @@
     state.pendingVisual.delete(key);
     if (IS_OPERATOR || !full || reducedMotion()) {
       renderMessages();
+      if (!IS_OPERATOR) setResponseStage(visitorPendingReply() ? 'thinking' : 'done');
       announce('Answer complete.');
       return;
     }
+    if (!IS_OPERATOR) setResponseStage('arriving');
     state.reveal = { id: key, full: full, shown: 0, paused: false, timer: null };
     renderMessages();
     updateSendState();
@@ -993,6 +1010,75 @@
 
   function reducedMotion() {
     return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  /* ---------- response stages (visitor) ---------- */
+
+  const RESPONSE_STAGES = {
+    received: 'Question received',
+    thinking: 'Thinking',
+    arriving: 'Answer arriving',
+    done: 'Done'
+  };
+
+  function clearResponseStageTimers() {
+    if (state.responseStageTimer) { clearTimeout(state.responseStageTimer); state.responseStageTimer = null; }
+    if (state.responseStageDoneTimer) { clearTimeout(state.responseStageDoneTimer); state.responseStageDoneTimer = null; }
+  }
+
+  function visitorPendingReply() {
+    return !IS_OPERATOR && state.messages.some((m) => m.role === 'assistant' && m.pending === true);
+  }
+
+  function stageText(stage) {
+    if (stage === 'thinking') return state.thinkingText || RESPONSE_STAGES.thinking;
+    return RESPONSE_STAGES[stage] || '';
+  }
+
+  function syncResponseStageUi() {
+    if (IS_OPERATOR) return;
+    const stage = state.responseStage;
+    if (!stage) { updateComposerMode(); return; }
+    els.composerMode.textContent = stageText(stage);
+    const nodes = Array.from(document.querySelectorAll('.thinking__text'));
+    nodes.forEach((node) => { node.textContent = stageText(stage); });
+  }
+
+  function setResponseStage(stage, options) {
+    if (IS_OPERATOR) return;
+    const config = options || {};
+    if (!stage) {
+      clearResponseStageTimers();
+      state.responseStage = null;
+      updateComposerMode();
+      return;
+    }
+    clearResponseStageTimers();
+    state.responseStage = stage;
+    syncResponseStageUi();
+    if (stage === 'received') {
+      state.responseStageTimer = setTimeout(() => {
+        state.responseStageTimer = null;
+        if (state.responseStage === 'received' && visitorPendingReply()) setResponseStage('thinking');
+      }, 700);
+    }
+    if (stage === 'done') {
+      state.responseStageDoneTimer = setTimeout(() => {
+        state.responseStageDoneTimer = null;
+        if (state.responseStage === 'done' && !visitorPendingReply() && !state.reveal) setResponseStage(null);
+      }, config.holdMs || 900);
+    }
+  }
+
+  function syncResponseStageFromState() {
+    if (IS_OPERATOR) { updateComposerMode(); return; }
+    if (state.reveal) { setResponseStage('arriving'); return; }
+    if (visitorPendingReply()) {
+      if (!state.responseStage || state.responseStage === 'done') setResponseStage('thinking');
+      else syncResponseStageUi();
+      return;
+    }
+    if (state.responseStage && state.responseStage !== 'done') setResponseStage(null);
   }
 
   function stepReveal() {
@@ -1039,6 +1125,7 @@
     els.pausedBar.hidden = true;
     renderMessages();
     updateSendState();
+    if (!IS_OPERATOR) setResponseStage(visitorPendingReply() ? 'thinking' : 'done');
     announce('Answer complete.');
   }
 
@@ -1067,7 +1154,7 @@
     if (forceBottom) scrollToBottom();
     else els.transcript.scrollTop = previousScroll;
     updateScrollButton();
-    updateComposerMode();
+    syncResponseStageFromState();
     // Pending replies resolve through refreshMessages() -> renderMessages();
     // during reveal this keeps the Stop control in place.
     updateSendState();
@@ -1131,7 +1218,8 @@
         dots.setAttribute('aria-hidden', 'true');
         for (let i = 0; i < 3; i += 1) dots.appendChild(el('i'));
         thinking.appendChild(dots);
-        thinking.appendChild(el('span', 'thinking__text', state.thinkingText));
+        const stage = (!IS_OPERATOR && state.responseStage) ? state.responseStage : 'thinking';
+        thinking.appendChild(el('span', 'thinking__text', stageText(stage === 'arriving' ? 'thinking' : stage)));
         stack.appendChild(thinking);
       } else {
         body = el('div', 'msg__body');
@@ -1296,10 +1384,14 @@
       const pending = state.messages.some((m) => m.role === 'assistant' && m.pending === true);
       els.composerMode.textContent = state.replaceTarget ? 'Replacing answer to ' + name
         : pending ? 'Replying to ' + name : 'Posting a message';
-    } else {
-      const pending = state.messages.some((m) => m.role === 'assistant' && m.pending === true);
-      els.composerMode.textContent = pending ? state.thinkingText : 'Ask a question';
+      return;
     }
+    if (state.responseStage) {
+      els.composerMode.textContent = stageText(state.responseStage);
+      return;
+    }
+    const pending = state.messages.some((m) => m.role === 'assistant' && m.pending === true);
+    els.composerMode.textContent = pending ? state.thinkingText : 'Ask a question';
   }
 
   function resizeDraft() {
@@ -1397,6 +1489,8 @@
     state.sending = true;
     setError(els.composerError, '');
     updateSendState();
+    const hadPendingReply = visitorHasPendingReply();
+    let sentOk = false;
     try {
       await ensureConversation(text);
       if (IS_OPERATOR) {
@@ -1416,15 +1510,20 @@
           markNewMessage(data.userMessage);
         }
         renderMessages({ forceBottom: true });
+        setResponseStage('received');
         announce('Message sent. Neptune AI is thinking.');
       }
       clearComposer();
       state.stickToBottom = true;
+      sentOk = true;
       renderMessages({ forceBottom: true });
       updateComposerMode();
       loadConversations();
       refreshMessages();
     } catch (error) {
+      if (!IS_OPERATOR && !sentOk) {
+        setResponseStage(hadPendingReply ? 'thinking' : null);
+      }
       if (IS_OPERATOR && error.status === 409 && error.claim) {
         state.activeClaim = error.claim;
         updateClaimUI();
@@ -1893,6 +1992,96 @@
     copyToClipboard(url).then((ok) => showToast(ok ? 'Link copied.' : 'Copy failed.'));
   }
 
+  /* ---------- SSE ---------- */
+
+  function eventStreamUrl() {
+    if (IS_OPERATOR) {
+      if (!state.adminKey) return '';
+      return '/api/admin/events?key=' + encodeURIComponent(state.adminKey);
+    }
+    if (!state.userId) return '';
+    return '/api/events?userId=' + encodeURIComponent(state.userId);
+  }
+
+  function closeEventStream(resetBackoff) {
+    if (state.eventReconnectTimer) {
+      clearTimeout(state.eventReconnectTimer);
+      state.eventReconnectTimer = null;
+    }
+    if (state.eventSource) {
+      try { state.eventSource.close(); } catch (_) { /* ignore */ }
+      state.eventSource = null;
+    }
+    state.eventSourceKey = '';
+    if (resetBackoff) state.eventBackoff = 1000;
+  }
+
+  function scheduleEventReconnect() {
+    if (state.eventReconnectTimer || !state.ready) return;
+    const delay = Math.min(state.eventBackoff, 10000);
+    state.eventBackoff = Math.min(delay * 2, 10000);
+    state.eventReconnectTimer = setTimeout(() => {
+      state.eventReconnectTimer = null;
+      connectEventStream();
+    }, delay);
+  }
+
+  function handleEventStreamMessage(raw) {
+    let data;
+    try { data = JSON.parse(raw.data || '{}'); } catch (_) { return; }
+    if (!data || typeof data.type !== 'string') return;
+    if (data.type === 'message' || data.type === 'answer') {
+      if (!IS_OPERATOR && data.conversationId && state.activeId
+        && String(data.conversationId) !== String(state.activeId)) {
+        loadConversations();
+        return;
+      }
+      if (!IS_OPERATOR && data.type === 'answer' && state.activeId
+        && String(data.conversationId) === String(state.activeId)) {
+        setResponseStage('arriving');
+      }
+      if (state.activeId) refreshMessages();
+      loadConversations();
+      return;
+    }
+    if (data.type === 'conversation') {
+      loadConversations();
+      return;
+    }
+    if (data.type === 'claim' && IS_OPERATOR) {
+      if (data.conversationId) {
+        const conv = state.conversations.find((item) => String(item.id) === String(data.conversationId));
+        if (conv) conv.claim = data.claim || null;
+        if (state.activeId && String(data.conversationId) === String(state.activeId)) {
+          state.activeClaim = data.claim || null;
+          refreshClaimViews();
+        }
+      }
+      loadConversations();
+    }
+  }
+
+  function connectEventStream() {
+    if (!state.ready) return;
+    const url = eventStreamUrl();
+    if (!url) return;
+    if (state.eventSource && state.eventSourceKey === url
+      && (state.eventSource.readyState === 0 || state.eventSource.readyState === 1)) return;
+    closeEventStream(false);
+    if (typeof window.EventSource !== 'function') return;
+    let source;
+    try { source = new EventSource(url); } catch (_) { scheduleEventReconnect(); return; }
+    state.eventSource = source;
+    state.eventSourceKey = url;
+    source.onopen = () => { state.eventBackoff = 1000; };
+    source.onmessage = handleEventStreamMessage;
+    source.onerror = () => {
+      if (state.eventSource !== source) return;
+      closeEventStream(false);
+      scheduleEventReconnect();
+    };
+  }
+
   /* ---------- reply claims and new-message notifications ---------- */
 
   function identityId() {
@@ -1938,6 +2127,7 @@
       state.activeClaimOther = false;
       els.claimChip.hidden = true;
       els.claimNote.hidden = true;
+      if (els.claimNext) els.claimNext.hidden = true;
       updateSendState();
       return;
     }
@@ -1954,6 +2144,10 @@
     els.claimNote.textContent = state.activeClaimOther
       ? claimLabel(claim) + '. Wait for them to finish.'
       : '';
+    if (els.claimNext) {
+      els.claimNext.hidden = !state.ready || !state.adminKey;
+      els.claimNext.disabled = state.claimBusy;
+    }
     updateSendState();
   }
 
@@ -1991,6 +2185,50 @@
       }
     } finally {
       state.claimBusy = false;
+    }
+  }
+
+  async function claimNextPending() {
+    if (!IS_OPERATOR || !state.adminKey || state.claimBusy) return;
+    if (state.replaceTarget) {
+      showToast('Finish the replacement answer first.');
+      return;
+    }
+    state.claimBusy = true;
+    updateClaimUI();
+    const previousConversationId = state.activeId ? String(state.activeId) : '';
+    try {
+      const data = await api('/api/admin/claims/next', { method: 'POST', body: '{}' });
+      const conversationId = data && data.conversationId ? String(data.conversationId) : '';
+      if (!conversationId) {
+        showToast('No pending replies right now.');
+        return;
+      }
+      await loadConversations();
+      if (String(state.activeId) !== conversationId) {
+        await selectConversation(conversationId);
+      } else {
+        await refreshMessages();
+      }
+      if (String(state.activeId) !== conversationId) return;
+      state.activeClaim = data && data.claim && typeof data.claim === 'object' ? data.claim : null;
+      const conv = state.conversations.find((item) => String(item.id) === String(conversationId));
+      if (conv) conv.claim = state.activeClaim;
+      refreshClaimViews();
+      renderSidebar();
+      updateComposerMode();
+      announce('Reply claim ready.');
+      if (previousConversationId && previousConversationId !== conversationId) closeDrawer();
+    } catch (error) {
+      if (error.status === 404) {
+        showToast('No pending replies right now.');
+        return;
+      }
+      if (error.status === 401) { forgetAdminKey(); return; }
+      showToast(error.message || 'Could not claim the next reply.');
+    } finally {
+      state.claimBusy = false;
+      updateClaimUI();
     }
   }
 
@@ -2278,10 +2516,12 @@
   }
 
   function resetVisitor() {
+    closeEventStream(true);
     storageRemove(USER_ID_KEY);
     storageRemove(USERNAME_KEY);
     state.userId = null;
     state.username = '';
+    state.ready = false;
     newChat();
     state.conversations = [];
     renderSidebar();
@@ -2315,6 +2555,7 @@
 
   function forgetAdminKey() {
     if (IS_OPERATOR) releaseActiveClaim();
+    closeEventStream(true);
     resetNotificationState();
     storageRemove(ADMIN_KEY);
     state.adminKey = '';
@@ -2385,12 +2626,14 @@
     els.operatorBadge.textContent = identityName();
     els.operatorBadge.hidden = !IS_OPERATOR;
     els.newOperatorChat.hidden = !IS_OPERATOR;
+    els.claimNext.hidden = !IS_OPERATOR;
     els.noticeText.textContent = IS_OPERATOR
       ? "Questions arrive here. Type an answer and it appears in the user's chat. Neptune AI runs on limited infrastructure, so replies take a while."
       : DEFAULT_NOTICE;
     state.ready = true;
     resizeDraft();
     updateSendState();
+    connectEventStream();
     loadConversations();
     loadPublicNotice();
   }
@@ -2449,6 +2692,7 @@
     });
     els.newChat.addEventListener('click', newChat);
     els.newOperatorChat.addEventListener('click', () => createConversation('Operator chat', true));
+    els.claimNext.addEventListener('click', claimNextPending);
     els.archiveToggle.addEventListener('click', () => {
       state.view = state.view === 'active' ? 'archived' : 'active';
       els.archiveToggle.textContent = state.view === 'active' ? 'Show archived chats' : 'Show active chats';
@@ -2538,12 +2782,16 @@
     });
     window.addEventListener('resize', () => { closeMenu(); updateScrollButton(); });
     window.addEventListener('focus', () => {
-      if (!state.ready || !state.activeId) return;
+      if (!state.ready) return;
+      connectEventStream();
+      if (!state.activeId) return;
       refreshMessages();
       loadConversations();
     });
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden || !state.ready || !state.activeId) return;
+      if (document.hidden || !state.ready) return;
+      connectEventStream();
+      if (!state.activeId) return;
       refreshMessages();
       loadConversations();
     });
@@ -2557,6 +2805,7 @@
     }, CLAIM_HEARTBEAT_MS);
 
     window.addEventListener('pagehide', () => {
+      closeEventStream(true);
       if (!IS_OPERATOR || !state.activeClaim) return;
       const claim = state.activeClaim;
       if (isMineClaim(claim) || isMain()) releaseClaimFor(claim.messageId, { keepalive: true });

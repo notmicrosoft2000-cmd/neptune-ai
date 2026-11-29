@@ -137,6 +137,10 @@ api(path, options)
 
 `handleAnswer()` only reacts to assistant messages that are no longer pending, have text, were previously pending, and are not in `knownIds`. It waits at least `MIN_THINKING_MS` (1200 ms), then runs a typewriter reveal unless reduced motion is requested. While revealing, `state.reveal` makes the Send button a **Stop** control; this takes precedence over claim blocking. `pendingVisual` suppresses the thinking dots during reveal.
 
+### Visitor response stages
+
+`state.responseStage` drives visitor-visible text in `#composer-mode` and the pending assistant's `.thinking__text`: `Question received` → `Thinking` → `Answer arriving` → `Done`. A successful visitor send sets `received`; a ~700 ms timer advances to `thinking`; `answer` events and `handleAnswer()` set `arriving`; reveal completion or reduced-motion completion sets `done`, then clears it. When set, the operator's `thinkingText` is the text for the `Thinking` stage. Stages are visitor-only and never include operator names. Reveal `Stop` still takes precedence over the Send state.
+
 ## Composer
 
 `sendMessage()` ensures a conversation exists (creating one when needed), validates text/images, posts to the visitor or operator endpoint, and clears the composer. Operator replies go through `sendOperator()` which can post a new answer, replace an existing one, or send a proactive message via `/api/admin/send`. On a 409 with a claim, the client adopts the claim and updates the UI instead of showing an error toast.
@@ -157,6 +161,12 @@ Every 2 seconds, if `ready`:
 
 Re-entrancy is guarded by `refreshing`, `loadingList`, and `pendingPolling`. Window `focus` and `visibilitychange` trigger immediate refreshes. A separate 15-second interval sends claim heartbeats.
 
+## Live event streams
+
+`connectEventStream()` opens one `EventSource` after auth. Visitors use `/api/events?userId=<encoded>`; operators use `/api/admin/events?key=<encoded adminKey>` because `EventSource` cannot set headers. `handleEventStreamMessage()` treats `message` and `answer` as triggers for `refreshMessages()` plus `loadConversations()`; for an active visitor answer it also sets the `arriving` stage. `conversation` events refresh only the list. Operator `claim` events patch the conversation/claim state and refresh claim views.
+
+The existing polling interval remains as a fallback. Streams reconnect with backoff (1 s doubling to 10 s), skip duplicates by URL and `readyState`, close on sign-out/reset/`pagehide`, and reconnect on focus/visibility return. Never render claim identity to a visitor.
+
 ## Reply claims (operator only)
 
 1. `loadMessages(true)` calls `claimPending(id)` after the initial transcript renders.
@@ -167,6 +177,7 @@ Re-entrancy is guarded by `refreshing`, `loadingList`, and `pendingPolling`. Win
 6. Claims are released on conversation switch, new chat, replace, successful reply, sign-out, `pagehide` (with `keepalive`), and via **More → Release reply claim…**. MAIN can release anyone's claim; others only their own.
 7. `syncClaimFromList()` reconciles claim data coming from `/api/admin/conversations` after each list load.
 8. MAIN-only override: when another identity holds the active claim, More → **Take over reply…** opens an in-app confirmation, force-releases that claim, then claims the reply as MAIN. The other operator sees MAIN's claim and is blocked by the normal polling path; there is no separate queue mechanism.
+9. `#claim-next` (operator-only) calls `POST /api/admin/claims/next`, selects the returned conversation, and adopts the returned claim directly. It must not call `claimPending()` again for that claim. A 404 shows `No pending replies right now.`
 
 Do not remove the 409 handling or the release list: the server enforces the claim independently, so a stale client would otherwise get rejected replies.
 
@@ -223,6 +234,8 @@ Do not remove the 409 handling or the release list: the server enforces the clai
 16. Keep validation limits aligned with the server: thinking ≤140, notice ≤500, public notice ≤300, ≤24 presets of ≤500, name ≤40.
 17. UI strings are exact where tests may depend on them: `You’re replying` (curly apostrophe), `Neptune AI / <model>`, and share links `origin + (/admin|/) + '?c=' + id`.
 18. Keep the visitor single-pending-reply guard: `Waiting` + disabled Send (except during reveal `Stop`), an inline error with no API call on submit, and refresh of the state via `renderMessages()`. Never add a visitor cancel action for pending questions.
+19. Polling is the fallback, not the only update path. Keep `connectEventStream()` working for both roles and keep visitor streams free of claim identity data.
+20. `syncResponseStageFromState()` must still call `updateComposerMode()` in operator mode; visitor stages must remain Neptune-branded and respect custom `thinkingText`.
 
 ## DOM reference
 
@@ -233,6 +246,7 @@ Do not remove the 409 handling or the release list: the server enforces the clai
 ├── #sidebar                         brand, collapse, new chat, search,
 │   ├── #visitor-filter-wrap         operator-only visitor dropdown
 │   ├── #new-operator-chat           operator-only
+│   ├── #claim-next                  operator-only claim next pending
 │   ├── #conversation-groups         JS-generated visitor groups
 │   └── #theme-button #settings-button #profile-button
 ├── #sidebar-scrim                   mobile drawer overlay
@@ -252,7 +266,7 @@ Do not remove the 409 handling or the release list: the server enforces the clai
 #toast  #announcer  #visitor-gate  #admin-gate  #modal  #lightbox
 ```
 
-Static elements hidden by default: `#visitor-filter-wrap`, `#new-operator-chat`, `#sidebar-empty`, `#sidebar-scrim`, `#operator-badge`, `#claim-chip`, `#claim-note`, `#scroll-bottom`, `#composer-error`, `#paused-bar`, `#attachments`, `#file-input`, `#hero-mark`, `#hero-title`, `#hero-subtitle`, `#toast`, `#register-error`, `#admin-gate`, `#admin-error`, `#modal`, `#modal-input`, `#modal-textarea`, `#modal-error`, `#lightbox`.
+Static elements hidden by default: `#visitor-filter-wrap`, `#new-operator-chat`, `#claim-next`, `#sidebar-empty`, `#sidebar-scrim`, `#operator-badge`, `#claim-chip`, `#claim-note`, `#scroll-bottom`, `#composer-error`, `#paused-bar`, `#attachments`, `#file-input`, `#hero-mark`, `#hero-title`, `#hero-subtitle`, `#toast`, `#register-error`, `#admin-gate`, `#admin-error`, `#modal`, `#modal-input`, `#modal-textarea`, `#modal-error`, `#lightbox`.
 
 `[hidden] { display: none !important; }` (`styles.css:56`) is load-bearing for overlays. Never remove it.
 

@@ -22,6 +22,17 @@ const messages = new Map();
 const bans = [];
 // In-memory operator reply claims. Never persisted.
 const claims = new Map();
+// In-memory event streams, keyed by visitor userId plus one set for operators.
+// Never persisted; subscriptions are removed when a connection closes.
+const visitorSubscribers = new Map();
+const adminSubscribers = new Set();
+const SSE_HEARTBEAT_MS = 20000;
+const SSE_HEADERS = {
+  'Content-Type': 'text/event-stream; charset=utf-8',
+  'Cache-Control': 'no-cache, no-transform',
+  Connection: 'keep-alive',
+  'X-Accel-Buffering': 'no',
+};
 const configuredClaimTtl = Number(process.env.CLAIM_TTL_MS);
 const CLAIM_TTL_MS = Number.isFinite(configuredClaimTtl) && configuredClaimTtl > 0
   ? configuredClaimTtl
@@ -288,6 +299,15 @@ function publicClaim(claim) {
   };
 }
 
+function makeClaim(messageId, identity) {
+  return {
+    messageId,
+    identityId: identity.id,
+    identityName: identity.name,
+    expiresAt: Date.now() + CLAIM_TTL_MS,
+  };
+}
+
 function purgeExpiredClaims() {
   const now = Date.now();
   for (const [messageId, claim] of claims) {
@@ -302,6 +322,98 @@ function getClaim(messageId) {
 
 function publicClaimForMessage(messageId) {
   return publicClaim(getClaim(messageId));
+}
+
+// ---------- Live event streams ----------
+
+function sendSseChunk(res, chunk) {
+  if (res.destroyed || res.writableEnded) return false;
+  try {
+    res.write(chunk);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function registerVisitorStream(userId, res) {
+  let subscribers = visitorSubscribers.get(userId);
+  if (!subscribers) {
+    subscribers = new Set();
+    visitorSubscribers.set(userId, subscribers);
+  }
+  subscribers.add(res);
+  return () => {
+    const current = visitorSubscribers.get(userId);
+    if (!current) return;
+    current.delete(res);
+    if (!current.size && visitorSubscribers.get(userId) === current) {
+      visitorSubscribers.delete(userId);
+    }
+  };
+}
+
+function registerAdminStream(res) {
+  adminSubscribers.add(res);
+  return () => adminSubscribers.delete(res);
+}
+
+// Operator streams see every event. Visitor streams only see events for a
+// conversation they own, and claim events never pass a conversationId here.
+function broadcastEvent(event, options) {
+  const payload = `data: ${JSON.stringify(event)}\n\n`;
+  for (const res of Array.from(adminSubscribers)) {
+    if (!sendSseChunk(res, payload)) adminSubscribers.delete(res);
+  }
+
+  const conversationId = options && options.conversationId;
+  if (!conversationId) return;
+  const conversation = conversations.get(conversationId);
+  const ownerUserId = options && 'ownerUserId' in options ? options.ownerUserId : conversation && conversation.userId;
+  if (!ownerUserId) return;
+  const subscribers = visitorSubscribers.get(ownerUserId);
+  if (!subscribers) return;
+  for (const res of Array.from(subscribers)) {
+    if (!sendSseChunk(res, payload)) {
+      subscribers.delete(res);
+      if (!subscribers.size && visitorSubscribers.get(ownerUserId) === subscribers) {
+        visitorSubscribers.delete(ownerUserId);
+      }
+    }
+  }
+}
+
+function broadcastClaim(conversationId, messageId, claim) {
+  broadcastEvent({ type: 'claim', conversationId: conversationId || null, messageId, claim });
+}
+
+function openEventStream(req, res, unregister) {
+  res.writeHead(200, SSE_HEADERS);
+  res.write('data: {"type":"hello"}\n\n');
+  const heartbeat = setInterval(() => {
+    if (!sendSseChunk(res, ': ping\n\n')) cleanup();
+  }, SSE_HEARTBEAT_MS);
+  let cleaned = false;
+  function cleanup() {
+    if (cleaned) return;
+    cleaned = true;
+    clearInterval(heartbeat);
+    unregister();
+  }
+  req.on('close', cleanup);
+  res.on('close', cleanup);
+}
+
+function handleVisitorEvents(req, res, url) {
+  const userId = url.searchParams.get('userId');
+  if (typeof userId !== 'string' || !userId || !isKnownUser(userId)) fail(400, 'userId is required');
+  requireActiveUser(userId);
+  openEventStream(req, res, registerVisitorStream(userId, res));
+}
+
+function handleAdminEvents(req, res, url) {
+  requireAdmin(req, url);
+  openEventStream(req, res, registerAdminStream(res));
 }
 
 function claimConflict(claim) {
@@ -661,18 +773,21 @@ async function handlePatchConversation(req, res, id) {
   touch(conversation);
   persist();
   sendJson(res, 200, { conversation: publicConversation(conversation) });
+  broadcastEvent({ type: 'conversation', conversationId: id }, { conversationId: id });
 }
 
 function handleDeleteConversation(res, id, url) {
   const userId = url.searchParams.get('userId');
   const conversation = requireConversationOwner(id, userId);
   requireActiveUser(userId, conversation);
+  const ownerUserId = conversation.userId;
   conversations.delete(id);
   for (const message of Array.from(messages.values())) {
     if (message.conversationId === id) messages.delete(message.id);
   }
   persist();
   sendJson(res, 200, { ok: true });
+  broadcastEvent({ type: 'conversation', conversationId: id }, { conversationId: id, ownerUserId });
 }
 
 function handleListMessages(res, id, url) {
@@ -735,6 +850,8 @@ async function handlePostMessage(req, res, id) {
     userMessage: publicMessage(userMessage),
     assistantMessage: publicMessage(assistantMessage),
   });
+  broadcastEvent({ type: 'message', conversationId: id, messageId: userMessage.id }, { conversationId: id });
+  broadcastEvent({ type: 'conversation', conversationId: id }, { conversationId: id });
 }
 
 async function handlePatchMessage(req, res, id) {
@@ -751,6 +868,7 @@ async function handlePatchMessage(req, res, id) {
   if (conversation) touch(conversation);
   persist();
   sendJson(res, 200, { message: publicMessage(message), reply: reply ? publicMessage(reply) : null });
+  broadcastEvent({ type: 'conversation', conversationId: message.conversationId }, { conversationId: message.conversationId });
 }
 
 async function handleRegenerate(req, res, id) {
@@ -763,6 +881,7 @@ async function handleRegenerate(req, res, id) {
   if (conversation) touch(conversation);
   persist();
   sendJson(res, 200, { message: publicMessage(message) });
+  broadcastEvent({ type: 'conversation', conversationId: message.conversationId }, { conversationId: message.conversationId });
 }
 
 async function handleFeedback(req, res, id) {
@@ -776,6 +895,7 @@ async function handleFeedback(req, res, id) {
   if (conversation) touch(conversation);
   persist();
   sendJson(res, 200, { ok: true, vote: message.vote });
+  broadcastEvent({ type: 'conversation', conversationId: message.conversationId }, { conversationId: message.conversationId });
 }
 
 // ---------- Operator API ----------
@@ -918,6 +1038,7 @@ async function handleAdminNotice(req, res) {
   touch(conversation);
   persist();
   sendJson(res, 200, { message: publicMessage(message) });
+  broadcastEvent({ type: 'conversation', conversationId: conversation.id }, { conversationId: conversation.id });
 }
 
 async function handleAdminThinking(req, res) {
@@ -930,6 +1051,7 @@ async function handleAdminThinking(req, res) {
   touch(conversation);
   persist();
   sendJson(res, 200, { thinkingText: conversation.thinkingText });
+  broadcastEvent({ type: 'conversation', conversationId: conversation.id }, { conversationId: conversation.id });
 }
 
 function handleAdminPending(res) {
@@ -965,14 +1087,11 @@ async function handleAdminCreateClaim(req, res, identity) {
   if (existing && existing.identityId !== identity.id) {
     return sendJson(res, 409, claimConflict(existing));
   }
-  const claim = {
-    messageId,
-    identityId: identity.id,
-    identityName: identity.name,
-    expiresAt: Date.now() + CLAIM_TTL_MS,
-  };
+  const claim = makeClaim(messageId, identity);
   claims.set(messageId, claim);
   sendJson(res, 200, { claim: publicClaim(claim) });
+  const message = messages.get(messageId);
+  broadcastClaim(message ? message.conversationId : null, messageId, publicClaim(claim));
 }
 
 async function handleAdminClaimHeartbeat(req, res, identity) {
@@ -985,6 +1104,8 @@ async function handleAdminClaimHeartbeat(req, res, identity) {
   if (!existing) fail(404, 'No active claim.');
   existing.expiresAt = Date.now() + CLAIM_TTL_MS;
   sendJson(res, 200, { claim: publicClaim(existing) });
+  const message = messages.get(messageId);
+  broadcastClaim(message ? message.conversationId : null, messageId, publicClaim(existing));
 }
 
 async function handleAdminClaimRelease(req, res, identity) {
@@ -995,6 +1116,25 @@ async function handleAdminClaimRelease(req, res, identity) {
     claims.delete(messageId);
   }
   sendJson(res, 200, { ok: true });
+  const message = messages.get(messageId);
+  broadcastClaim(message ? message.conversationId : null, messageId, null);
+}
+
+function handleAdminClaimsNext(res, identity) {
+  purgeExpiredClaims();
+  const found = indexedValues(messages).filter(
+    (entry) => entry.value.role === 'assistant' && entry.value.pending && !claims.has(entry.value.id)
+  );
+  const message = oldestFirst(found, 'createdAt')[0];
+  if (!message) fail(404, 'No pending replies available.');
+  const claim = makeClaim(message.id, identity);
+  claims.set(message.id, claim);
+  sendJson(res, 200, {
+    conversationId: message.conversationId,
+    messageId: message.id,
+    claim: publicClaim(claim),
+  });
+  broadcastClaim(message.conversationId, message.id, publicClaim(claim));
 }
 
 async function handleAdminReply(req, res, identity) {
@@ -1020,6 +1160,9 @@ async function handleAdminReply(req, res, identity) {
   if (conversation) touch(conversation);
   persist();
   sendJson(res, 200, { message: publicMessage(message) });
+  broadcastEvent({ type: 'answer', conversationId: message.conversationId, messageId: message.id }, { conversationId: message.conversationId });
+  broadcastEvent({ type: 'conversation', conversationId: message.conversationId }, { conversationId: message.conversationId });
+  if (claim) broadcastClaim(message.conversationId, message.id, null);
 }
 
 async function handleAdminSend(req, res) {
@@ -1044,6 +1187,7 @@ async function handleAdminSend(req, res) {
   touch(conversation);
   persist();
   sendJson(res, 200, { message: publicMessage(message) });
+  broadcastEvent({ type: 'conversation', conversationId: conversation.id }, { conversationId: conversation.id });
 }
 
 async function handleAdminCreateConversation(req, res) {
@@ -1166,6 +1310,7 @@ async function handleRequest(req, res) {
 
   if (pathname === '/api/health' && method === 'GET') return handleHealth(res);
   if (pathname === '/api/settings' && method === 'GET') return handleGetSettings(res);
+  if (pathname === '/api/events' && method === 'GET') return handleVisitorEvents(req, res, url);
   if (pathname === '/api/register' && method === 'POST') return handleRegister(req, res);
 
   if (pathname === '/api/conversations') {
@@ -1190,6 +1335,7 @@ async function handleRequest(req, res) {
   if (id !== null && method === 'POST') return handleFeedback(req, res, id);
 
   if (pathname === '/api/admin/login' && method === 'POST') return handleAdminLogin(req, res);
+  if (pathname === '/api/admin/events' && method === 'GET') return handleAdminEvents(req, res, url);
   if (pathname === '/api/admin/identity' && method === 'GET') {
     const identity = requireAdmin(req, url);
     return sendJson(res, 200, { identity: publicIdentity(identity) });
@@ -1235,6 +1381,10 @@ async function handleRequest(req, res) {
   if (pathname === '/api/admin/claims/release' && method === 'POST') {
     const identity = requireAdmin(req, url);
     return handleAdminClaimRelease(req, res, identity);
+  }
+  if (pathname === '/api/admin/claims/next' && method === 'POST') {
+    const identity = requireAdmin(req, url);
+    return handleAdminClaimsNext(res, identity);
   }
   if (pathname === '/api/admin/pending' && method === 'GET') {
     requireAdmin(req, url);

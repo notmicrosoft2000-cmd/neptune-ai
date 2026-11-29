@@ -150,6 +150,7 @@ All JSON responses use `application/json; charset=utf-8` and `Cache-Control: no-
 |---|---|---|---|
 | `GET /api/health` | Health and counters | — | `{ok, uptime, users, conversations, messages, pending}` |
 | `GET /api/settings` | Public notice text | — | `{noticeText}` |
+| `GET /api/events?userId=<id>` | Visitor live event stream | `?userId` | `text/event-stream`; hello, heartbeat, and scoped message/answer/conversation events |
 | `POST /api/register` | Register a name | `{username}` | `{userId, username}`; 403 if banned |
 | `GET /api/conversations` | List visitor chats | `?userId`, `?view=archived` | `{conversations}`, newest by `updatedAt` |
 | `POST /api/conversations` | Create chat | `{userId, title?, model?}` | `{conversation}` |
@@ -166,6 +167,7 @@ All JSON responses use `application/json; charset=utf-8` and `Cache-Control: no-
 | Method + path | Purpose | Notable responses |
 |---|---|---|
 | `POST /api/admin/login` | Validate token (public) | `{ok, identity, token}`; 401 on bad token |
+| `GET /api/admin/events?key=<token>` | Operator live event stream | `?key` | `text/event-stream`; hello, heartbeat, and all message/answer/conversation/claim events |
 | `GET /api/admin/identity` | Current identity | `{identity}` |
 | `GET /api/admin/settings` | Full settings | `{settings:{noticeText, noticePresets}}` |
 | `PUT /api/admin/settings` | Partial settings update | `{settings}`; validates limits |
@@ -177,6 +179,7 @@ All JSON responses use `application/json; charset=utf-8` and `Cache-Control: no-
 | `POST /api/admin/claims` | Claim a pending reply | `{claim}`; 409 if another operator holds it |
 | `POST /api/admin/claims/heartbeat` | Extend own claim | `{claim}`; 409 conflict, 404 if none |
 | `POST /api/admin/claims/release` | Release a claim | `{ok:true}` always |
+| `POST /api/admin/claims/next` | Claim the oldest unclaimed pending reply | `{conversationId, messageId, claim}`; 404 if none |
 | `GET /api/admin/pending` | Newest pending replies | `{pending:[{...message, claim, conversation, question}]}` |
 | `POST /api/admin/reply` | Write an answer | `{message}`; 409 if another operator holds the claim |
 | `POST /api/admin/send` | Proactive operator message | `{message}` |
@@ -202,6 +205,21 @@ All JSON responses use `application/json; charset=utf-8` and `Cache-Control: no-
 - Ownership helpers: `400 userId is required`, `404 Unknown conversation id` / `Unknown message id`, `403 Forbidden`.
 - Image data URLs: must start with `data:image/`, header before comma ends with `;base64`, payload non-empty and base64-like, ≤6 MB of characters.
 - Unhandled errors → JSON `500 {error:'Internal server error'}` for API paths, plain text otherwise.
+
+## Live event streams
+
+`GET /api/events?userId=<id>` and `GET /api/admin/events?key=<token>` return `text/event-stream` with `no-cache, no-transform`, `Connection: keep-alive`, and `X-Accel-Buffering: no`. Each stream starts with `data: {"type":"hello"}` and sends a `: ping` comment every 20 seconds. Subscriptions are in-memory only and are removed on `req`/`res` close; nothing is persisted.
+
+Events are JSON frames:
+
+| Type | Payload | Delivery |
+|---|---|---|
+| `message` | `{conversationId, messageId}` | admins; owner visitor |
+| `answer` | `{conversationId, messageId}` | admins; owner visitor |
+| `conversation` | `{conversationId}` | admins; owner visitor |
+| `claim` | `{conversationId, messageId, claim}` | admins only |
+
+Visitor streams are scoped to conversations they own. Claim events never reach visitor streams and never carry identity data there; `claim` is `null` after a release or answered reply. `POST /api/admin/claims/next` purges expired claims, picks the oldest pending assistant message without an active claim, creates a claim for the caller, broadcasts a claim event, and returns 404 when none is available. Polling remains a fallback, not the primary live path.
 
 ## End-to-end reply flow
 
@@ -273,6 +291,8 @@ Notification behavior is client-side: the operator loop records a baseline of pe
 14. `?key=` is accepted by every admin endpoint; removing it breaks any client or test using query auth.
 15. Claims are not persisted and must never be written into `store.json`.
 16. At most one assistant reply with `pending === true` per conversation. `handlePostMessage` (`:689`) checks before creating either message and answers `409` with the wait message; the client disables Send with `Waiting` instead of offering a cancel action. The limit is per conversation, so a visitor may have pending replies in other conversations at the same time. Operator reply/send and edit/regenerate paths are exempt.
+17. SSE subscribers are ephemeral. Never persist them, never skip cleanup on connection close, and never send claim events or identity names to visitor streams. Admin streams may use `?key=` because `EventSource` cannot set headers.
+18. `POST /api/admin/claims/next` claims only unclaimed pending replies and must not bypass MAIN takeover or the claim TTL.
 
 ## How to extend safely
 
