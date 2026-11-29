@@ -113,17 +113,19 @@ The server stores users, conversations, and messages in `data/store.json`. It wr
 
 If the store file is damaged, the server logs a warning and starts with empty data.
 
-## Updating on WispByte from GitHub
+## Hosting and updating on WispByte
 
-Source code lives at `https://github.com/notmicrosoft2000-cmd/neptune-ai`. The repo is public so WispByte can clone it without GitHub credentials. It contains only code: `data/` and `.env` are ignored, so live chats and operator tokens are never uploaded and never overwritten by a pull.
+Source code lives at `https://github.com/notmicrosoft2000-cmd/neptune-ai`. The repo is public so WispByte can fetch it without GitHub credentials. It contains only code: `data/` and `.env` are ignored, so live chats and operator tokens are never uploaded and never overwritten by a deployment.
 
-Use this startup command in WispByte. It clones the repo on first boot, pulls updates on later boots, then starts the app:
+Use WispByte's GitHub feature to deploy `notmicrosoft2000-cmd/neptune-ai`, branch `main`, into `/home/container`. Let WispByte handle the clone and updates. The startup command should only start the app:
 
 ```bash
-rm -rf /tmp/neptune-src; if [ ! -d /home/container/.git ]; then git clone -b main https://github.com/notmicrosoft2000-cmd/neptune-ai.git /tmp/neptune-src && cp -a /tmp/neptune-src/. /home/container/ && rm -rf /tmp/neptune-src; else git -C /home/container pull --ff-only; fi; if [ -f /home/container/package.json ]; then /usr/local/bin/npm install; fi; PORT=12105 ADMIN_KEY='replace-with-your-token' /usr/local/bin/node /home/container/server.js
+cd /home/container && PORT=12105 ADMIN_KEY='replace-with-your-token' /usr/local/bin/node server.js
 ```
 
-To ship an update: commit and push on the local machine, then restart the WispByte server. The console will show the pull.
+Replace `12105` with the allocated port and `replace-with-your-token` with the MAIN token. No `npm install` is needed because the app has no dependencies. Hardcoding the port and token is deliberate: the WispByte Node egg does not reliably inject them from its variable panel into this process.
+
+To ship an update: commit and push on the local machine, then use WispByte's GitHub **Redeploy/Update** action or restart the server if its integration refreshes on boot.
 
 ```bash
 git add -A
@@ -131,4 +133,4 @@ git commit -m "Describe the change"
 git push
 ```
 
-Keep `data/store.json` uploaded in WispByte once. It is not part of the repo, so it survives every pull.
+Keep `data/store.json` uploaded in WispByte once at `/home/container/data/store.json`. It is not part of the repo, so it survives every deployment.

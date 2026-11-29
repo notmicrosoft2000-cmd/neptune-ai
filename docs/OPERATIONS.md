@@ -38,24 +38,24 @@ Free plan, Node.js image, 512 MB RAM, 1 GB disk, no card required. The process r
 
 1. Create a free Node.js server.
 2. Open **Console → Server info → Address** and note the allocated port. Example: `12105`.
-3. In **Startup → Startup Command**, use the GitHub bootstrap command. The repo must be public for this anonymous clone; if it is private, WispByte will stop at `Username for 'https://github.com'`.
+3. Configure WispByte's GitHub feature with repository `notmicrosoft2000-cmd/neptune-ai`, branch `main`, and deploy path `/home/container`. The repo is public, so WispByte can fetch it without credentials. Let WispByte handle the initial clone and later updates; do not put `git clone` in the startup command.
+4. In **Startup → Startup Command**, use the start-only command:
 
 ```bash
-rm -rf /tmp/neptune-src; if [ ! -d /home/container/.git ]; then git clone -b main https://github.com/notmicrosoft2000-cmd/neptune-ai.git /tmp/neptune-src && cp -a /tmp/neptune-src/. /home/container/ && rm -rf /tmp/neptune-src; else git -C /home/container pull --ff-only; fi; if [ -f /home/container/package.json ]; then /usr/local/bin/npm install; fi; PORT=12105 ADMIN_KEY='replace-with-your-token' /usr/local/bin/node /home/container/server.js
+cd /home/container && PORT=12105 ADMIN_KEY='replace-with-your-token' /usr/local/bin/node server.js
 ```
 
-Replace `12105` with the allocated port and `replace-with-your-token` with the MAIN token. Hardcoding both in the command is deliberate: the WispByte Node egg does not reliably inject `PORT` or `ADMIN_KEY` from its variable panel into this process.
+Replace `12105` with the allocated port and `replace-with-your-token` with the MAIN token. No `npm install` is needed because the app has no dependencies. Hardcoding both values is deliberate: the WispByte Node egg does not reliably inject `PORT` or `ADMIN_KEY` from its variable panel into this process.
 
-4. Upload `data/store.json` once through WispByte **Files**, into `/home/container/data/store.json`. The repo does not contain it, so the bootstrap clone will not create it. If it is missing the server starts empty and Kasa/Leo tokens must be regenerated.
-5. Start the server. The console must end with `Listening on 0.0.0.0:<allocated port>`.
-6. Open the WispByte subdomain. `/admin` is the operator URL.
+5. Upload `data/store.json` once through WispByte **Files**, into `/home/container/data/store.json`. The repo does not contain it, so the GitHub deployment will not create it. If it is missing the server starts empty and Kasa/Leo tokens must be regenerated.
+6. Start the server. The console must end with `Listening on 0.0.0.0:<allocated port>`.
+7. Open the WispByte subdomain. `/admin` is the operator URL.
 
 Expected layout after first boot:
 
 ```text
 /home/container/
-├── .git/
-├── .gitignore
+├── .gitignore                 (or .git/ if WispByte keeps a checkout)
 ├── README.md
 ├── docs/
 ├── server.js
@@ -72,7 +72,7 @@ Expected layout after first boot:
         └── neptune-lockup.png
 ```
 
-Do not edit `server.js`, `public/`, or `README.md` inside the WispByte file editor. The next restart pulls the GitHub version and discards those edits. `data/store.json` is safe to leave alone.
+Do not edit `server.js`, `public/`, or `README.md` inside the WispByte file editor. The next GitHub deployment, or a restart that refreshes it, restores the GitHub version and discards those edits. `data/store.json` is safe to leave alone.
 
 ### Updates
 
@@ -85,7 +85,7 @@ git commit -m "Describe the change"
 git push
 ```
 
-Then click **Restart** in WispByte. Every boot pulls `main` with `--ff-only`. The console shows the pull, then the app starts. If a pull fails because of local modifications on the host, restore the tracked files from Git on the host rather than forcing a push from local.
+Then use WispByte's GitHub **Redeploy/Update** action. If the integration refreshes on boot, a normal **Restart** is enough. The startup command only runs Node. If the deployment fails because of local modifications on the host, restore the tracked files from GitHub in WispByte rather than forcing a push from local.
 
 ### Identity and tokens
 
@@ -130,9 +130,10 @@ Claims are intentionally in memory only and are never written to the store. A re
 | WispByte says "Web server isn't running" | The process is not bound to the allocated port. Check console for `Listening on 0.0.0.0:<port>`. Hardcode `PORT=<allocated port>` in the startup command. |
 | Console shows `localhost:3000` | `PORT` was not applied. Hardcode it in the startup command as shown above. |
 | Console still runs `index.js` | Startup command did not save. Replace the last command with `node /home/container/server.js`. |
-| `npm ERR! 404 ... NODE_PACKAGES` | Leftover default WispByte command. Use the clean command above. Harmless, but remove it. |
+| `npm ERR! 404 ... NODE_PACKAGES` | Leftover default WispByte command. Use the start-only command above. Harmless, but remove it. |
+| Console stops at `Username for 'https://github.com'` | A manual `git clone` is still in the startup command or the repo is private. Remove the clone and use WispByte's GitHub feature with the public repo. |
 | `EADDRINUSE` | Another process holds the port. Stop and start the server again. |
-| Site and `/admin` show `Not found`, but `/api/health` returns 200 | `public/index.html` or `public/assets/` is missing. Re-clone via restart, or upload the exact paths listed above. |
+| Site and `/admin` show `Not found`, but `/api/health` returns 200 | `public/index.html` or `public/assets/` is missing. Run WispByte's GitHub **Redeploy/Update**, or upload the exact paths listed above. |
 | Assets 404, HTML loads | `public/assets/` was uploaded to the wrong level. It must be `public/assets/`, not `assets/` at root and not `public/public/assets/`. |
 | MAIN token rejected | You are entering the local default, not the host's `ADMIN_KEY`. Read the `Admin key:` line in the console. |
 | Kasa/Leo tokens rejected | `data/store.json` was not uploaded, or someone regenerated them. Sign in as MAIN and use **More → Operator accounts…**. |

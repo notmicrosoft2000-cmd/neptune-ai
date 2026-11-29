@@ -271,7 +271,7 @@ Notification behavior is client-side: the operator loop records a baseline of pe
 
 ## Startup
 
-`loadStore()` → `http.createServer` → `server.listen(PORT, '0.0.0.0')`. The console logs the user URL, operator URL, MAIN key, and bind address with the store path. A `clientError` handler returns a raw 400 for malformed sockets.
+`loadStore()` → `http.createServer` → `server.listen(PORT, '0.0.0.0')`. The console logs the user URL, operator URL, MAIN key, and bind address with the store path. A `clientError` handler returns a raw 400 for malformed sockets. WispByte's GitHub feature should deploy code into `/home/container`; the startup command only starts Node because there are no npm dependencies.
 
 ## Invariants an AI editor must not break
 
