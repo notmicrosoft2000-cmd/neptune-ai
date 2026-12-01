@@ -96,7 +96,7 @@ Created by `makeConversation` (`:410-424`):
 | `conversationId` | string | Foreign key to `conversations[].id` |
 | `replyId` | string \| null | On a **user** message: the paired assistant message id. On an assistant message: `null` |
 | `role` | `'user'` \| `'assistant'` | |
-| `kind` | string \| null | `'notice'` for proactive/fake notices, otherwise `null` |
+| `kind` | string \| null | `'notice'` for proactive/fake notices, `'ai-gen'` for assistant messages that include images, otherwise `null` |
 | `text` | string | Empty string while an assistant reply is pending |
 | `images` | string[] | Base64 image data URLs, max 6 MB of characters each |
 | `pending` | boolean | `true` on unanswered assistant placeholders |
@@ -181,8 +181,8 @@ All JSON responses use `application/json; charset=utf-8` and `Cache-Control: no-
 | `POST /api/admin/claims/release` | Release a claim | `{ok:true}` always |
 | `POST /api/admin/claims/next` | Claim the oldest unclaimed pending reply | `{conversationId, messageId, claim}`; 404 if none |
 | `GET /api/admin/pending` | Newest pending replies | `{pending:[{...message, claim, conversation, question}]}` |
-| `POST /api/admin/reply` | Write an answer | `{message}`; 409 if another operator holds the claim |
-| `POST /api/admin/send` | Proactive operator message | `{message}` |
+| `POST /api/admin/reply` | Write an answer | `{id, answer, images?, replace?}`; `answer` may be empty when `images` are present; assistant image replies get `kind:'ai-gen'`; `{message}`; 409 if another operator holds the claim |
+| `POST /api/admin/send` | Proactive operator message | `{conversationId, text?, images?}`; text may be empty when images are present; image messages get `kind:'ai-gen'`; `{message}` |
 | `GET /api/admin/conversations` | All chats, grouped by client | `{conversations:[{...conv, pending, claim}]}` |
 | `POST /api/admin/conversations` | Create an operator chat | `{conversation}` with `userId:'operator'` |
 | `GET /api/admin/messages` | Transcript | `?conversationId`; `{messages, thinkingText}` |
@@ -203,7 +203,7 @@ All JSON responses use `application/json; charset=utf-8` and `Cache-Control: no-
 - Body capped at 12 MiB (`413 Request body too large`); invalid JSON → 400; arrays/null as root → 400.
 - Malformed id escape → `400 Invalid id`.
 - Ownership helpers: `400 userId is required`, `404 Unknown conversation id` / `Unknown message id`, `403 Forbidden`.
-- Image data URLs: must start with `data:image/`, header before comma ends with `;base64`, payload non-empty and base64-like, ≤6 MB of characters.
+- Image data URLs: must start with `data:image/`, header before comma ends with `;base64`, payload non-empty and base64-like, ≤6 MB of characters. `POST /api/admin/reply` and `POST /api/admin/send` accept `images` via the same validation; text may be empty when at least one image is present. The same limits and error messages apply.
 - Unhandled errors → JSON `500 {error:'Internal server error'}` for API paths, plain text otherwise.
 
 ## Live event streams
@@ -233,7 +233,7 @@ Visitor streams are scoped to conversations they own. Claim events never reach v
 4. Operator UI polls GET /api/admin/pending and GET /api/admin/conversations
 5. Operator opens the chat -> client POST /api/admin/claims {messageId}
 6. Other operators see "<name> is replying" and cannot send
-7. Operator types the answer -> POST /api/admin/reply {id, answer}
+7. Operator types the answer -> POST /api/admin/reply {id, answer, images?} (text may be empty when images are present)
 8. Server verifies claim, sets text/pending=false/answeredAt, clears claim, persist()
 9. Visitor's poll sees the answer; thinking animation stops and Send re-enables
 ```
@@ -293,6 +293,7 @@ Notification behavior is client-side: the operator loop records a baseline of pe
 16. At most one assistant reply with `pending === true` per conversation. `handlePostMessage` (`:689`) checks before creating either message and answers `409` with the wait message; the client disables Send with `Waiting` instead of offering a cancel action. The limit is per conversation, so a visitor may have pending replies in other conversations at the same time. Operator reply/send and edit/regenerate paths are exempt.
 17. SSE subscribers are ephemeral. Never persist them, never skip cleanup on connection close, and never send claim events or identity names to visitor streams. Admin streams may use `?key=` because `EventSource` cannot set headers.
 18. `POST /api/admin/claims/next` claims only unclaimed pending replies and must not bypass MAIN takeover or the claim TTL.
+19. Assistant messages with images use `kind:'ai-gen'` for operator reply/send image responses. Visitor/public message payloads include `kind` and `images` but must never expose operator identity, token, claim identity, or operator name. The client applies any AI-gen watermark; server/API does not document or implement that client behavior.
 
 ## How to extend safely
 

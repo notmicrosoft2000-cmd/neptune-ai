@@ -1142,16 +1142,16 @@ async function handleAdminReply(req, res, identity) {
   if (typeof body.id !== 'string') fail(400, 'id is required');
   const message = getMessage(body.id);
   if (message.role !== 'assistant') fail(400, 'id must refer to an assistant message');
-  if (typeof body.answer !== 'string') fail(400, 'answer must be a string');
-  const answer = body.answer.trim();
-  if (!answer) fail(400, 'answer is required');
+  const { text, images } = validateTextAndImages(body.answer, body.images);
   const claim = getClaim(message.id);
   if (claim && claim.identityId !== identity.id) {
     return sendJson(res, 409, claimConflict(claim));
   }
   if (!message.pending && body.replace !== true) fail(409, 'Message already answered');
 
-  message.text = answer;
+  message.text = text;
+  message.images = images;
+  if (images.length > 0) message.kind = 'ai-gen';
   message.pending = false;
   message.vote = null;
   message.answeredAt = new Date().toISOString();
@@ -1175,7 +1175,7 @@ async function handleAdminSend(req, res) {
     conversationId: conversation.id,
     replyId: null,
     role: 'assistant',
-    kind: null,
+    kind: images.length > 0 ? 'ai-gen' : null,
     text,
     images,
     pending: false,

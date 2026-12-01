@@ -31,6 +31,8 @@ Everything keys off that, not off the signed-in identity. The body class `is-ope
 | `ADMIN_KEY` | `neptune.adminKey` | Operator token in localStorage |
 | `COLLAPSED_KEY` | `neptune.sidebarCollapsed` | Sidebar state, only applied above 720 px |
 | `NOTIFY_SOUNDS_KEY` | `neptune.notifySounds` | `'1'` / `'0'` |
+| `TEXT_SIZE_KEY` | `neptune.textSize` | `normal` / `large` |
+| `DENSITY_KEY` | `neptune.density` | `comfortable` / `compact` |
 | `CLAIM_HEARTBEAT_MS` | `15000` | Claim refresh interval |
 | `POLL_MS` | `2000` | Main refresh interval |
 | `MODELS` | `Standard`, `Concise`, `Detailed` | Model picker labels |
@@ -46,14 +48,17 @@ API routes are inline string literals at their call sites, not constants. There 
 
 ## Cached DOM references
 
-`els` (`:45-75`) is a flat snapshot of `document.getElementById(...)` taken at startup. A missing or renamed ID makes the corresponding value `null`, and `bindEvents()` will throw, aborting the entire app. Treat every ID in `index.html` as a hard contract.
+`els` is a flat snapshot of `document.getElementById(...)` taken at startup. A missing or renamed ID makes the corresponding value `null`, and `bindEvents()` will throw, aborting the entire app. Treat every ID in `index.html` as a hard contract.
 
 Groups:
 
 - **Shell:** `app-shell`, `main`, `sidebar`, `sidebar-toggle`, `mobile-menu`, `scrim`
-- **Sidebar:** `new-chat`, `search`, `search-button`, `visitor-filter-wrap`, `visitor-filter`, `new-operator-chat`, `groups`, `sidebar-empty`, `archive-toggle`
-- **Header:** `title`, `subtitle`, `operator-badge`, `model-button`, `model-label`, `share-button`, `more-button`, `claim-chip`, `theme-button`, `settings-button`, `profile-button`, `profile-avatar`, `profile-name`, `profile-sub`
-- **Chat:** `notice`, `notice-text`, `transcript`, `welcome`, `welcome-title`, `welcome-subtitle`, `suggestions`, `message-list`, `scroll-bottom`, `composer-error`, `claim-note`, `paused-bar`, `paused-resume`
+- **Sidebar:** `new-chat`, `search`, `search-button`, `visitor-filter-wrap`, `visitor-filter`, `new-operator-chat`, `claim-next`, `conversation-groups`, `sidebar-empty`, `archive-toggle`, `theme-button`, `settings-button`, `profile-button`, `profile-avatar`, `profile-name`, `profile-sub`
+- **Header/topbar actions:** `conversation-title`, `conversation-subtitle`, `operator-badge`, `claim-chip`, `topbar-search`, `topbar-archive`, `topbar-archive-label`, `topbar-claim-next`, `topbar-notifications`, `topbar-theme`, `topbar-settings`, `topbar-profile`, `model-button`, `model-label`, `share-button`, `more-button`
+- **Quickbar (narrow screens):** `quickbar`, `quick-search`, `quick-archive`, `quick-claim-next`, `quick-notifications`, `quick-theme`, `quick-settings`, `quick-profile`
+- **Chat:** `notice`, `notice-text`, `transcript-wrap`, `transcript`, `welcome`, `welcome-title`, `welcome-subtitle`, `suggestions`, `message-list`, `scroll-bottom`, `composer-error`, `claim-note`, `paused-bar`, `paused-resume`
+- **Profile view:** `profile-view`, `profile-close`, `profile-view-title`, `profile-view-sub`, `profile-view-name`, `profile-view-session`, `profile-role-card`, `profile-view-role`, `profile-token-card`, `profile-view-token`, `profile-view-theme`, `profile-open-settings`, `profile-use-other-name`, `profile-sign-out`
+- **Settings view:** `settings-view`, `settings-close`, `settings-theme`, `settings-text-size`, `settings-density`, `settings-view-mode`, `settings-model`, `settings-operator-group`, `settings-notify-sounds`, `settings-notify-enable`, `settings-copy-id`, `settings-operator-accounts-row`, `settings-operator-accounts`, `settings-session-action-label`, `settings-session-action`, `settings-note`
 - **Composer:** `composer-form`, `attachments`, `composer-box`, `composer-drop`, `composer-area`, `attach-button`, `file-input`, `draft`, `send-button`, `send-icon`, `send-label`, `composer-model`, `composer-mode`
 - **Landing:** `landing`, `hero-lockup`, `hero-mark`, `composer-slot`, `suggestions-slot`
 - **Gates:** `visitor-gate`, `register-form`, `username`, `register-error`, `register-button`, `admin-gate`, `admin-form`, `admin-key`, `admin-error`, `admin-button`
@@ -64,16 +69,16 @@ Three composer nodes are deliberately separate: `#composer-drop` owns drag/drop 
 
 ## State model
 
-`state` (`:77-132`) is a 54-field object. It is never reset wholesale; scoped resets happen in `newChat()`, `selectConversation()`, `resetVisitor()`, and `forgetAdminKey()`.
+`state` is a single object. It is never reset wholesale; scoped resets happen in `newChat()`, `selectConversation()`, `resetVisitor()`, and `forgetAdminKey()`.
 
 | Area | Fields |
 |---|---|
-| Identity | `theme`, `userId`, `username`, `adminKey`, `adminIdentity`, `ready` |
+| Identity | `theme`, `textSize`, `density`, `userId`, `username`, `adminKey`, `adminIdentity`, `ready` |
 | Navigation | `model`, `view` (`active`/`archived`), `search`, `visitorFilter`, `collapsedUserGroups`, `needsRestore` |
 | Conversation data | `conversations`, `activeId`, `messages`, `byId`, `scrollPositions` |
 | Message lifecycle | `knownIds`, `newMessageIds`, `animatedMessageIds`, `pendingIds`, `pendingVisual`, `thinkingSince`, `timers`, `msgNodes`, `reveal`, `replaceTarget`, `awaitingMessages` |
 | Composer | `sending`, `attachments`, `stickToBottom`, `thinkingText` |
-| Layout/UI | `emptyLayout`, `layoutToken`, `menu`, `menuTimer`, `modal`, `modalCloseTimer`, `lastFocus`, `toastTimer`, `toastAction` |
+| Layout/UI | `emptyLayout`, `layoutToken`, `activePanel`, `menu`, `menuTimer`, `modal`, `modalCloseTimer`, `lastFocus`, `toastTimer`, `toastAction` |
 | Loading guards | `loadingList`, `refreshing` |
 | Notifications | `notifiedPendingIds`, `pendingBaselineReady`, `pendingPolling`, `notifySounds`, `audioCtx` |
 | Claims | `activeClaim`, `activeClaimOther`, `claimBusy`, `heartbeatBusy` |
@@ -89,9 +94,11 @@ Helpers wrap `getItem`/`setItem`/`removeItem` in `try/catch` and silently no-op 
 |---|---|---|
 | `neptune.userId`, `neptune.username` | `register()` | Visitor stays identified on this device |
 | `neptune.adminKey` | `setAdminSession()` | Operator token restored on this device |
-| `neptune.theme` | `themeMenu()` | Applied before first paint |
+| `neptune.theme` | theme controls / settings | Applied before first paint |
 | `neptune.sidebarCollapsed` | `setCollapsed()` | Only honored above 720 px |
-| `neptune.notifySounds` | `toggleNotificationSounds()` | Sound preference |
+| `neptune.notifySounds` | notification controls / settings | Sound preference |
+| `neptune.textSize` | settings | `normal` or `large` text scale |
+| `neptune.density` | settings | `comfortable` or `compact` spacing |
 
 There are no cookies. Clearing site data or switching browsers means registering again.
 
@@ -136,6 +143,13 @@ api(path, options)
 ### Answer reveal
 
 `handleAnswer()` only reacts to assistant messages that are no longer pending, have text, were previously pending, and are not in `knownIds`. It waits at least `MIN_THINKING_MS` (1200 ms), then runs a typewriter reveal unless reduced motion is requested. While revealing, `state.reveal` makes the Send button a **Stop** control; this takes precedence over claim blocking. `pendingVisual` suppresses the thinking dots during reveal.
+
+### Message alignment and AI Gen images
+
+- Normal user messages render on the left. Assistant/AI messages render on the right, including the avatar/stack layout. Notices span the transcript. This applies in both visitor and operator modes.
+- Assistant messages with `kind: 'ai-gen'` show a small `AI Gen` label in the message head. Assistant image attachments render in the same message body as images.
+- Operator file attachments are processed before upload: `readImage()` loads the file, `watermarkImage()` draws the original image onto a canvas and adds a visible solid "NEPTUNE AI" / "AI GEN" label, then the data URL is stored in `state.attachments` with `aiGen: true`. The watermark has no shadow/glow and uses solid fills/strokes only.
+- Visitor attachments remain plain images and do not get the AI Gen label. Operators can attach images to replies, replacements, and proactive sends; `sendOperator()` includes `images` in reply payloads.
 
 ### Visitor response stages
 
@@ -190,11 +204,18 @@ Do not remove the 409 handling or the release list: the server enforces the clai
 - **Sound:** optional offline WebAudio blip (640 → 880 Hz, ~0.18 s), toggled from More. No audio files.
 - `resetNotificationState()` runs at sign-in/sign-out so a new operator does not inherit suppressed ids.
 
+## Profile, settings, and action surfaces
+
+- **Profile view**: `#profile-button`, `#topbar-profile`, and `#quick-profile` open the profile panel via `setPanel('profile')`. Visitors see their session name, local-session status, theme, and "Use another name". Operators see identity/role, token status on this device, and settings access. Operator identity is never rendered on visitor-visible message surfaces.
+- **Settings view**: `#settings-button`, `#topbar-settings`, and `#quick-settings` open `setPanel('settings')`. Settings are real controls, not a shallow menu: appearance (theme, text size, spacing), conversation view/archive, model, operator notification controls, and session actions. The limited-infrastructure notice remains visible in `#notice` and is mirrored in `#settings-note`.
+- **Visible action surfaces**: common actions are available from sidebar tools, topbar buttons, and a narrow-screen quickbar. Search, archive view, claim next (operators), notifications (operators), theme, settings, and profile are surfaced directly. The More menu keeps less-common or destructive actions: copy link/ID, rename/replace/release/takeover claim, thinking message, notices, bans, operator account management, and notification sound toggle.
+- **Panels**: `setPanel()` hides transcript/composer/landing while a panel is open and restores chat layout on close. It keeps the existing one-page shell and does not add routes.
+
 ## Menus, modals, toasts
 
 - `openMenu`/`closeMenu` manage `state.menu` and `menuTimer`; removal is animated for 180 ms, or immediate under reduced motion. Escape and outside pointerdown close menus; focus moves to the first item.
 - `openModal`/`closeModal` manage `state.modal` and a modal session token. Async content loaders check that the session still matches before rendering. `submitModal()` keeps the modal open when the handler returns `false`, and re-enables the button in `finally`. Close animation is 220 ms (0 ms under reduced motion).
-- More menu contains settings, notices, thinking message, bans, operator accounts (MAIN only), notifications, and release claim when held.
+- More menu is for less-common/destructive operator or chat actions. Common actions are surfaced in sidebar/topbar/quickbar and profile/settings panels.
 - `showToast()` replaces toast children, optionally stores an action runner in `state.toastAction`, and auto-hides after 2200 ms. The global click handler dispatches the stored action.
 
 ## Empty-chat landing
@@ -239,34 +260,31 @@ Do not remove the 409 handling or the release list: the server enforces the clai
 
 ## DOM reference
 
-`index.html` is one shell (`:13-174`) plus overlays (`:176-225`). Key structure:
+`index.html` is one shell plus overlays. Key structure:
 
 ```text
 #app-shell
-├── #sidebar                         brand, collapse, new chat, search,
-│   ├── #visitor-filter-wrap         operator-only visitor dropdown
+├── #sidebar                         brand, collapse, new chat, search, filter,
 │   ├── #new-operator-chat           operator-only
 │   ├── #claim-next                  operator-only claim next pending
 │   ├── #conversation-groups         JS-generated visitor groups
 │   └── #theme-button #settings-button #profile-button
 ├── #sidebar-scrim                   mobile drawer overlay
 └── #main
-    ├── header.topbar                #conversation-title, #conversation-subtitle,
-    │                                #operator-badge, #claim-chip, #model-button,
-    │                                #share-button, #more-button
+    ├── header.topbar                title/subtitle, operator badge, claim chip,
+    │                                visible action buttons, model, share, more
     ├── #notice / #notice-text       limited-infrastructure notice, always visible
-    ├── .transcript-wrap             #transcript, #welcome, #suggestions,
-    │                                #message-list, #scroll-bottom
-    ├── #composer-area               #composer-error, #claim-note, #paused-bar,
-    │                                #composer-drop → #composer-form →
-    │                                #composer-box → #draft, #send-button,
-    │                                #attach-button, #file-input, #composer-meta
-    └── #landing                     hero logo, #composer-slot, #suggestions-slot
+    ├── #quickbar                    narrow-screen quick actions
+    ├── #profile-view                profile panel (hidden by default)
+    ├── #settings-view               settings panel (hidden by default)
+    ├── #transcript-wrap             transcript, welcome, suggestions, message list, scroll button
+    ├── #composer-area               composer error, claim note, paused bar, form, attachments
+    └── #landing                     hero logo, composer slot, suggestions slot
 
 #toast  #announcer  #visitor-gate  #admin-gate  #modal  #lightbox
 ```
 
-Static elements hidden by default: `#visitor-filter-wrap`, `#new-operator-chat`, `#claim-next`, `#sidebar-empty`, `#sidebar-scrim`, `#operator-badge`, `#claim-chip`, `#claim-note`, `#scroll-bottom`, `#composer-error`, `#paused-bar`, `#attachments`, `#file-input`, `#hero-mark`, `#hero-title`, `#hero-subtitle`, `#toast`, `#register-error`, `#admin-gate`, `#admin-error`, `#modal`, `#modal-input`, `#modal-textarea`, `#modal-error`, `#lightbox`.
+Static elements hidden by default include: `#visitor-filter-wrap`, `#new-operator-chat`, `#claim-next`, `#sidebar-empty`, `#sidebar-scrim`, `#operator-badge`, `#claim-chip`, `#topbar-claim-next`, `#topbar-notifications`, `#quick-claim-next`, `#quick-notifications`, `#profile-role-card`, `#profile-token-card`, `#profile-sign-out`, `#settings-operator-group`, `#settings-operator-accounts-row`, `#profile-view`, `#settings-view`, `#scroll-bottom`, `#composer-error`, `#claim-note`, `#paused-bar`, `#attachments`, `#file-input`, `#hero-mark`, `#hero-title`, `#hero-subtitle`, `#toast`, `#register-error`, `#admin-gate`, `#admin-error`, `#modal`, `#modal-input`, `#modal-textarea`, `#modal-error`, `#lightbox`.
 
 `[hidden] { display: none !important; }` (`styles.css:56`) is load-bearing for overlays. Never remove it.
 
@@ -274,10 +292,11 @@ Static elements hidden by default: `#visitor-filter-wrap`, `#new-operator-chat`,
 
 | Class | Set by | Effect |
 |---|---|---|
-| `is-operator` | bootstrap, pathname | Shows operator badge/chip/note, keeps operator message alignment |
+| `is-operator` | bootstrap, pathname | Shows operator controls/notes; operator identity stays off visitor-visible surfaces |
 | `is-collapsed` | `setCollapsed()` | Desktop sidebar collapse; swaps lockup for mark |
 | `is-drawer-open` | drawer handlers | Mobile sidebar drawer |
-| `is-empty-chat` | `setEmptyLayout()` | Shows landing, hides transcript |
+| `is-empty-chat` | `setEmptyLayout()` / `setPanel()` | Shows landing when chat is empty and no panel is open |
+| `is-panel-open` | `setPanel()` | Hides transcript/composer/landing while profile or settings panel is open |
 
 JS-generated nodes contractually consumed by CSS:
 
@@ -303,15 +322,17 @@ JS-generated nodes contractually consumed by CSS:
 
 Beyond the width breakpoints, `(orientation: portrait) and (max-width: 720px)` makes the hero fluid (`--hero-w: min(216px, 58vw)`) and tightens landing/composer/chip spacing. `(max-height: 480px)` caps the hero at `min(180px, 34vh)`, compacts the topbar/notice, keeps the transcript scrollable, and keeps modals within `100dvh`.
 
-Under `(hover: none) and (pointer: coarse)`, interactive controls get at least 44×44 px tap targets, `touch-action: manipulation`, transparent tap highlight, and flat `:active` feedback. `.transcript` and `.landing` use `overscroll-behavior: contain`. Safe-area variables derived from `env(safe-area-inset-*)` are applied to topbar, notice, sidebar foot, composer, landing, gates, modal, toast, and lightbox. Phone-width inputs use 16 px font to prevent iOS focus zoom. No swipe gestures are added.
+Under `(hover: none) and (pointer: coarse)`, interactive controls get at least 44×44 px tap targets, `touch-action: manipulation`, transparent tap highlight, and flat `:active` feedback. `.transcript`, `.landing`, `.panel-view`, and `.quickbar` use `overscroll-behavior: contain`. Safe-area variables derived from `env(safe-area-inset-*)` are applied to topbar, notice, sidebar foot, composer, landing, gates, modal, toast, lightbox, and panel views. Phone-width inputs use 16 px font to prevent iOS focus zoom. No swipe gestures are added.
+
+Narrow screens expose common actions through `.quickbar`; topbar icon/text actions collapse at smaller widths to avoid overflow.
 
 The keyboard is handled by the `100dvh` shell plus an intact `min-height:0` flex chain; there is no `visualViewport` tracker.
 
 ### Operator and visitor scoping
 
-- `body:not(.is-operator) .operator-badge`, `.claim-chip`, and `.claim-note` are `display:none !important` (`styles.css:250,258,427`).
-- Visitor-only left alignment applies to `.msg--user` heads, bodies, images, actions, and edit boxes (`styles.css:384-389`); operators keep right-aligned user messages.
-- Operator-only sidebar controls, claim chips, conversation menus, admin More-menu items, and pending polling are gated in JS, not only CSS.
+- `body:not(.is-operator)` hides operator-only claim/topbar/quickbar controls and claim notes.
+- Message alignment is consistent: `.msg--user` is left, `.msg--assistant` is right, `.msg--notice` spans the transcript. Do not reintroduce visitor-only right-aligned user bubbles.
+- Operator-only controls, claim chips, conversation menus, admin More-menu items, and pending polling are gated in JS, not only CSS. Operator identity must not appear on visitor-visible surfaces.
 
 ### Assets and fallbacks
 

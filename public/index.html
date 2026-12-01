@@ -71,7 +71,7 @@
             <span>Settings</span>
           </button>
         </div>
-        <button class="profile" id="profile-button" type="button" title="Account">
+        <button class="profile" id="profile-button" type="button" title="Profile">
           <span class="profile__avatar" id="profile-avatar"><img src="assets/neptune-mark.png" alt=""></span>
           <span class="profile__text">
             <span class="profile__name" id="profile-name">Visitor</span>
@@ -95,6 +95,34 @@
         <div class="topbar__actions">
           <span class="operator-badge" id="operator-badge" hidden>OPERATOR</span>
           <span class="claim-chip" id="claim-chip" role="status" hidden></span>
+          <button class="topbar-btn" id="topbar-search" type="button" aria-label="Search chats">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/></svg>
+            <span>Search</span>
+          </button>
+          <button class="topbar-btn" id="topbar-archive" type="button" aria-label="Show archived chats">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v4H4zM6 11v9h12v-9M10 15h4"/></svg>
+            <span id="topbar-archive-label">Archive</span>
+          </button>
+          <button class="topbar-btn" id="topbar-claim-next" type="button" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="8"/></svg>
+            <span>Claim next</span>
+          </button>
+          <button class="topbar-btn" id="topbar-notifications" type="button" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 10-12 0v3.2c0 .53-.21 1.04-.6 1.4L4 17h5"/><path d="M9 17a3 3 0 006 0"/></svg>
+            <span>Notifications</span>
+          </button>
+          <button class="topbar-btn" id="topbar-theme" type="button" aria-label="Theme">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>
+            <span>Theme</span>
+          </button>
+          <button class="topbar-btn" id="topbar-settings" type="button" aria-label="Settings">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/></svg>
+            <span>Settings</span>
+          </button>
+          <button class="topbar-btn" id="topbar-profile" type="button" aria-label="Profile">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.2"/><path d="M5 19c0-3.3 3.1-6 7-6s7 2.7 7 6"/></svg>
+            <span>Profile</span>
+          </button>
           <button class="model-button" id="model-button" type="button" aria-label="Choose model">
             <span class="dot" aria-hidden="true"></span>
             <span id="model-label">Neptune AI / Standard</span>
@@ -113,7 +141,147 @@
         <span id="notice-text">Neptune AI runs on limited infrastructure. Replies can take a while.</span>
       </div>
 
-      <div class="transcript-wrap">
+      <div class="quickbar" id="quickbar" aria-label="Quick actions">
+        <button class="quickbar__btn" id="quick-search" type="button">Search</button>
+        <button class="quickbar__btn" id="quick-archive" type="button">Archived chats</button>
+        <button class="quickbar__btn" id="quick-claim-next" type="button" hidden>Claim next</button>
+        <button class="quickbar__btn" id="quick-notifications" type="button" hidden>Notifications</button>
+        <button class="quickbar__btn" id="quick-theme" type="button">Theme</button>
+        <button class="quickbar__btn" id="quick-settings" type="button">Settings</button>
+        <button class="quickbar__btn" id="quick-profile" type="button">Profile</button>
+      </div>
+
+      <section class="panel-view" id="profile-view" aria-label="Profile" hidden>
+        <div class="panel-view__inner">
+          <div class="panel-view__head">
+            <div>
+              <p class="panel-view__eyebrow">Profile</p>
+              <h2 class="panel-view__title" id="profile-view-title">Your profile</h2>
+              <p class="panel-view__sub" id="profile-view-sub">Your session details and account actions.</p>
+            </div>
+            <button class="icon-btn panel-view__close" id="profile-close" type="button" aria-label="Close profile">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6l-12 12"/></svg>
+            </button>
+          </div>
+          <div class="panel-card">
+            <div class="panel-card__label">Name</div>
+            <div class="panel-card__value" id="profile-view-name">Visitor</div>
+          </div>
+          <div class="panel-card">
+            <div class="panel-card__label">Session</div>
+            <div class="panel-card__value" id="profile-view-session">Local session on this device</div>
+          </div>
+          <div class="panel-card" id="profile-role-card" hidden>
+            <div class="panel-card__label">Role</div>
+            <div class="panel-card__value" id="profile-view-role">Operator</div>
+          </div>
+          <div class="panel-card" id="profile-token-card" hidden>
+            <div class="panel-card__label">Token status</div>
+            <div class="panel-card__value" id="profile-view-token">Signed in</div>
+          </div>
+          <div class="panel-card">
+            <div class="panel-card__label">Theme</div>
+            <div class="panel-card__value" id="profile-view-theme">System</div>
+          </div>
+          <div class="panel-actions">
+            <button class="panel-action" id="profile-open-settings" type="button">Open settings</button>
+            <button class="panel-action" id="profile-use-other-name" type="button">Use another name</button>
+            <button class="panel-action" id="profile-sign-out" type="button" hidden>Sign out</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel-view" id="settings-view" aria-label="Settings" hidden>
+        <div class="panel-view__inner">
+          <div class="panel-view__head">
+            <div>
+              <p class="panel-view__eyebrow">Settings</p>
+              <h2 class="panel-view__title">Settings</h2>
+              <p class="panel-view__sub">Changes are saved on this device when possible.</p>
+            </div>
+            <button class="icon-btn panel-view__close" id="settings-close" type="button" aria-label="Close settings">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6l-12 12"/></svg>
+            </button>
+          </div>
+
+          <div class="settings-group">
+            <h3 class="settings-group__title">Appearance</h3>
+            <label class="settings-row" for="settings-theme">
+              <span class="settings-row__label">Theme</span>
+              <select class="settings-select" id="settings-theme">
+                <option value="system">System</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </label>
+            <label class="settings-row" for="settings-text-size">
+              <span class="settings-row__label">Text size</span>
+              <select class="settings-select" id="settings-text-size">
+                <option value="normal">Normal</option>
+                <option value="large">Large</option>
+              </select>
+            </label>
+            <label class="settings-row" for="settings-density">
+              <span class="settings-row__label">Spacing</span>
+              <select class="settings-select" id="settings-density">
+                <option value="comfortable">Comfortable</option>
+                <option value="compact">Compact</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="settings-group">
+            <h3 class="settings-group__title">Conversation</h3>
+            <label class="settings-row" for="settings-view-mode">
+              <span class="settings-row__label">Conversation view</span>
+              <select class="settings-select" id="settings-view-mode">
+                <option value="active">Active chats</option>
+                <option value="archived">Archived chats</option>
+              </select>
+            </label>
+            <label class="settings-row" for="settings-model">
+              <span class="settings-row__label">Model</span>
+              <select class="settings-select" id="settings-model">
+                <option value="Standard">Standard</option>
+                <option value="Concise">Concise</option>
+                <option value="Detailed">Detailed</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="settings-group" id="settings-operator-group" hidden>
+            <h3 class="settings-group__title">Operator notifications</h3>
+            <label class="settings-row settings-row--check" for="settings-notify-sounds">
+              <span class="settings-row__label">Notification sounds</span>
+              <input id="settings-notify-sounds" type="checkbox">
+            </label>
+            <div class="settings-row settings-row--action">
+              <span class="settings-row__label">Browser notifications</span>
+              <button class="tiny-btn" id="settings-notify-enable" type="button">Enable</button>
+            </div>
+          </div>
+
+          <div class="settings-group">
+            <h3 class="settings-group__title">Session</h3>
+            <div class="settings-row settings-row--action">
+              <span class="settings-row__label">Copy conversation ID</span>
+              <button class="tiny-btn" id="settings-copy-id" type="button">Copy</button>
+            </div>
+            <div class="settings-row settings-row--action" id="settings-operator-accounts-row" hidden>
+              <span class="settings-row__label">Operator accounts</span>
+              <button class="tiny-btn" id="settings-operator-accounts" type="button">Open</button>
+            </div>
+            <div class="settings-row settings-row--action">
+              <span class="settings-row__label" id="settings-session-action-label">Use another name</span>
+              <button class="tiny-btn tiny-btn--danger" id="settings-session-action" type="button">Continue</button>
+            </div>
+          </div>
+
+          <p class="settings-note" id="settings-note">Neptune AI runs on limited infrastructure. Replies can take a while.</p>
+        </div>
+      </section>
+
+      <div class="transcript-wrap" id="transcript-wrap">
         <section class="transcript" id="transcript" tabindex="0" aria-label="Conversation messages">
           <div class="transcript__inner">
             <div class="welcome" id="welcome">

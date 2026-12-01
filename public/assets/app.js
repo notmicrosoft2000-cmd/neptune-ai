@@ -8,6 +8,8 @@
   const ADMIN_KEY = 'neptune.adminKey';
   const COLLAPSED_KEY = 'neptune.sidebarCollapsed';
   const NOTIFY_SOUNDS_KEY = 'neptune.notifySounds';
+  const TEXT_SIZE_KEY = 'neptune.textSize';
+  const DENSITY_KEY = 'neptune.density';
   const CLAIM_HEARTBEAT_MS = 15000;
   const MODELS = ['Standard', 'Concise', 'Detailed'];
   const DEFAULT_THINKING = 'Neptune AI is thinking.';
@@ -54,6 +56,27 @@
     mobileMenu: $('mobile-menu'), title: $('conversation-title'), subtitle: $('conversation-subtitle'),
     operatorBadge: $('operator-badge'), modelButton: $('model-button'), modelLabel: $('model-label'),
     shareButton: $('share-button'), moreButton: $('more-button'), claimChip: $('claim-chip'), notice: $('notice'), noticeText: $('notice-text'),
+    quickbar: $('quickbar'), quickSearch: $('quick-search'), quickArchive: $('quick-archive'),
+    quickClaimNext: $('quick-claim-next'), quickNotifications: $('quick-notifications'),
+    quickTheme: $('quick-theme'), quickSettings: $('quick-settings'), quickProfile: $('quick-profile'),
+    topbarSearch: $('topbar-search'), topbarArchive: $('topbar-archive'), topbarArchiveLabel: $('topbar-archive-label'),
+    topbarClaimNext: $('topbar-claim-next'), topbarNotifications: $('topbar-notifications'),
+    topbarTheme: $('topbar-theme'), topbarSettings: $('topbar-settings'), topbarProfile: $('topbar-profile'),
+    profileView: $('profile-view'), profileClose: $('profile-close'), profileViewTitle: $('profile-view-title'),
+    profileViewSub: $('profile-view-sub'), profileViewName: $('profile-view-name'), profileViewSession: $('profile-view-session'),
+    profileRoleCard: $('profile-role-card'), profileViewRole: $('profile-view-role'),
+    profileTokenCard: $('profile-token-card'), profileViewToken: $('profile-view-token'),
+    profileViewTheme: $('profile-view-theme'), profileOpenSettings: $('profile-open-settings'),
+    profileUseOtherName: $('profile-use-other-name'), profileSignOut: $('profile-sign-out'),
+    settingsView: $('settings-view'), settingsClose: $('settings-close'), settingsTheme: $('settings-theme'),
+    settingsTextSize: $('settings-text-size'), settingsDensity: $('settings-density'),
+    settingsViewMode: $('settings-view-mode'), settingsModel: $('settings-model'),
+    settingsOperatorGroup: $('settings-operator-group'), settingsNotifySounds: $('settings-notify-sounds'),
+    settingsNotifyEnable: $('settings-notify-enable'), settingsCopyId: $('settings-copy-id'),
+    settingsOperatorAccountsRow: $('settings-operator-accounts-row'), settingsOperatorAccounts: $('settings-operator-accounts'),
+    settingsSessionActionLabel: $('settings-session-action-label'), settingsSessionAction: $('settings-session-action'),
+    settingsNote: $('settings-note'),
+    transcriptWrap: $('transcript-wrap'),
     transcript: $('transcript'), welcome: $('welcome'), welcomeTitle: $('welcome-title'),
     welcomeSubtitle: $('welcome-subtitle'), suggestions: $('suggestions'), messageList: $('message-list'),
     scrollBottom: $('scroll-bottom'), composerError: $('composer-error'), claimNote: $('claim-note'), pausedBar: $('paused-bar'),
@@ -76,6 +99,8 @@
 
   const state = {
     theme: storageGet(THEME_KEY) || 'system',
+    textSize: storageGet(TEXT_SIZE_KEY) === 'large' ? 'large' : 'normal',
+    density: storageGet(DENSITY_KEY) === 'compact' ? 'compact' : 'comfortable',
     userId: storageGet(USER_ID_KEY),
     username: storageGet(USERNAME_KEY) || '',
     adminKey: storageGet(ADMIN_KEY) || '',
@@ -115,6 +140,7 @@
     menuTimer: null,
     emptyLayout: null,
     layoutToken: 0,
+    activePanel: null,
     awaitingMessages: false,
     lastFocus: null,
     modal: null,
@@ -415,7 +441,121 @@
       window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', dark ? '#171717' : '#FAFAF9');
-    els.themeButton.title = 'Theme: ' + state.theme + '. Click to change.';
+    const label = state.theme === 'light' ? 'Light' : state.theme === 'dark' ? 'Dark' : 'System';
+    els.themeButton.title = 'Theme: ' + label;
+    if (els.settingsTheme) els.settingsTheme.value = state.theme;
+    if (els.profileViewTheme) els.profileViewTheme.textContent = label;
+  }
+
+  function applyDisplayPrefs() {
+    document.documentElement.setAttribute('data-text-size', state.textSize);
+    document.documentElement.setAttribute('data-density', state.density);
+    if (els.settingsTextSize) els.settingsTextSize.value = state.textSize;
+    if (els.settingsDensity) els.settingsDensity.value = state.density;
+  }
+
+  function setTextSize(size) {
+    state.textSize = size === 'large' ? 'large' : 'normal';
+    storageSet(TEXT_SIZE_KEY, state.textSize);
+    applyDisplayPrefs();
+  }
+
+  function setDensity(density) {
+    state.density = density === 'compact' ? 'compact' : 'comfortable';
+    storageSet(DENSITY_KEY, state.density);
+    applyDisplayPrefs();
+  }
+
+  function syncViewControls() {
+    const archived = state.view === 'archived';
+    const label = archived ? 'Show active chats' : 'Show archived chats';
+    const short = archived ? 'Active chats' : 'Archived chats';
+    els.archiveToggle.textContent = label;
+    if (els.topbarArchiveLabel) els.topbarArchiveLabel.textContent = archived ? 'Active' : 'Archive';
+    if (els.topbarArchive) {
+      els.topbarArchive.setAttribute('aria-label', label);
+      els.topbarArchive.title = label;
+    }
+    if (els.quickArchive) {
+      els.quickArchive.textContent = short;
+      els.quickArchive.setAttribute('aria-label', label);
+    }
+    if (els.settingsViewMode) els.settingsViewMode.value = state.view;
+  }
+
+  function setView(view) {
+    state.view = view === 'archived' ? 'archived' : 'active';
+    syncViewControls();
+    loadConversations();
+  }
+
+  function setPanel(panel) {
+    const next = panel === 'profile' || panel === 'settings' ? panel : null;
+    state.activePanel = next;
+    els.profileView.hidden = next !== 'profile';
+    els.settingsView.hidden = next !== 'settings';
+    const hideChat = !!next;
+    els.transcriptWrap.hidden = hideChat;
+    els.composerArea.hidden = hideChat;
+    els.landing.hidden = hideChat || !state.emptyLayout;
+    document.body.classList.toggle('is-panel-open', hideChat);
+    document.body.classList.toggle('is-empty-chat', !hideChat && state.emptyLayout);
+    if (next === 'profile') renderProfile();
+    if (next === 'settings') renderSettings();
+    if (hideChat) {
+      closeMenu();
+      closeDrawer();
+      const close = next === 'profile' ? els.profileClose : els.settingsClose;
+      requestAnimationFrame(() => close.focus({ preventScroll: true }));
+    } else if (!hideChat) {
+      updateScrollButton();
+    }
+  }
+
+  function togglePanel(panel) {
+    setPanel(state.activePanel === panel ? null : panel);
+  }
+
+  function openSearch() {
+    setPanel(null);
+    setCollapsed(false);
+    openDrawer();
+    requestAnimationFrame(() => els.search.focus({ preventScroll: true }));
+  }
+
+  function renderProfile() {
+    const name = IS_OPERATOR ? identityName() : (state.username || 'Visitor');
+    els.profileViewTitle.textContent = IS_OPERATOR ? 'Operator profile' : 'Your profile';
+    els.profileViewSub.textContent = IS_OPERATOR
+      ? 'Your operator identity and session on this device.'
+      : 'Your session details for this device.';
+    els.profileViewName.textContent = name;
+    els.profileViewSession.textContent = IS_OPERATOR ? 'Operator session on this device' : 'Local session on this device';
+    els.profileRoleCard.hidden = !IS_OPERATOR;
+    els.profileTokenCard.hidden = !IS_OPERATOR;
+    if (IS_OPERATOR) {
+      els.profileViewRole.textContent = roleLabel(state.adminIdentity && state.adminIdentity.role) + ' (' + name + ')';
+      els.profileViewToken.textContent = state.adminKey ? 'Signed in on this device' : 'Not signed in';
+    }
+    els.profileViewTheme.textContent = state.theme === 'light' ? 'Light' : state.theme === 'dark' ? 'Dark' : 'System';
+    els.profileUseOtherName.hidden = IS_OPERATOR;
+    els.profileSignOut.hidden = !IS_OPERATOR;
+  }
+
+  function renderSettings() {
+    applyDisplayPrefs();
+    syncViewControls();
+    els.settingsTheme.value = state.theme;
+    els.settingsModel.value = state.model;
+    els.settingsNotifySounds.checked = !!state.notifySounds;
+    els.settingsOperatorGroup.hidden = !IS_OPERATOR;
+    els.settingsOperatorAccountsRow.hidden = !(IS_OPERATOR && state.adminIdentity && state.adminIdentity.role === 'main');
+    els.settingsSessionActionLabel.textContent = IS_OPERATOR ? 'Sign out' : 'Use another name';
+    els.settingsSessionAction.textContent = IS_OPERATOR ? 'Sign out' : 'Continue';
+    const note = IS_OPERATOR
+      ? (els.noticeText.textContent || DEFAULT_NOTICE)
+      : (els.noticeText.textContent || DEFAULT_NOTICE);
+    els.settingsNote.textContent = note;
   }
 
   function setCollapsed(collapsed) {
@@ -485,25 +625,15 @@
   }
 
   function settingsMenu(anchor) {
-    const items = [
-      { labelText: 'View' },
-      { label: state.view === 'active' ? 'Show archived chats' : 'Show active chats', action: () => {
-        state.view = state.view === 'active' ? 'archived' : 'active';
-        els.archiveToggle.textContent = state.view === 'active' ? 'Show archived chats' : 'Show active chats';
-        loadConversations();
-      } },
+    openMenu(anchor, [
+      { labelText: 'Settings' },
+      { label: 'Open settings', action: () => setPanel('settings') },
+      { label: state.view === 'active' ? 'Show archived chats' : 'Show active chats', action: () => setView(state.view === 'active' ? 'archived' : 'active') },
       { label: 'Copy conversation ID', action: () => {
         if (!state.activeId) { showToast('Open a chat first.'); return; }
         copyToClipboard(state.activeId).then((ok) => showToast(ok ? 'ID copied.' : 'Copy failed.'));
-      } },
-      { labelText: 'Session' }
-    ];
-    if (IS_OPERATOR) {
-      items.push({ label: 'Sign out', danger: true, action: forgetAdminKey });
-    } else {
-      items.push({ label: 'Use another name', danger: true, action: resetVisitor });
-    }
-    openMenu(anchor, items);
+      } }
+    ]);
   }
 
   function modelMenu(anchor) {
@@ -516,13 +646,14 @@
   }
 
   async function selectModel(model) {
-    state.model = model;
-    els.modelLabel.textContent = 'Neptune AI / ' + model;
-    els.composerModel.textContent = 'Neptune AI / ' + model;
+    state.model = MODELS.indexOf(model) >= 0 ? model : 'Standard';
+    els.modelLabel.textContent = 'Neptune AI / ' + state.model;
+    els.composerModel.textContent = 'Neptune AI / ' + state.model;
+    if (els.settingsModel) els.settingsModel.value = state.model;
     if (!IS_OPERATOR && state.activeId) {
       try {
         const data = await api('/api/conversations/' + encodeURIComponent(state.activeId), {
-          method: 'PATCH', body: JSON.stringify({ userId: state.userId, model: model })
+          method: 'PATCH', body: JSON.stringify({ userId: state.userId, model: state.model })
         });
         updateConversation(data.conversation);
       } catch (error) { showToast(error.message); }
@@ -532,8 +663,8 @@
   function profileMenu(anchor) {
     openMenu(anchor, [
       { labelText: IS_OPERATOR ? 'Operator' : 'Your session' },
-      { label: IS_OPERATOR ? 'Signed in as ' + identityName() : 'Name: ' + (state.username || 'Unknown'), disabled: true },
-      { label: 'Change theme', action: () => themeMenu(anchor) }
+      { label: 'Open profile', action: () => setPanel('profile') },
+      { label: 'Open settings', action: () => setPanel('settings') }
     ]);
   }
 
@@ -790,6 +921,7 @@
     cancelReveal();
     clearAllTimers();
     setResponseStage(null);
+    setPanel(null);
     state.activeId = null;
     state.awaitingMessages = false;
     state.messages = [];
@@ -837,7 +969,12 @@
       els.welcome.appendChild(els.suggestions);
       els.main.insertBefore(els.composerArea, els.landing);
     }
-    document.body.classList.toggle('is-empty-chat', next);
+    document.body.classList.toggle('is-empty-chat', next && !state.activePanel);
+    els.landing.hidden = !!state.activePanel || !next;
+    if (state.activePanel) {
+      els.composerArea.hidden = true;
+      els.transcriptWrap.hidden = true;
+    }
     if (!before || !before.width || !before.height) return;
     const after = els.composerArea.getBoundingClientRect();
     if (!after.width || !after.height) return;
@@ -869,7 +1006,7 @@
   }
 
   async function selectConversation(id) {
-    if (String(id) === String(state.activeId)) { closeDrawer(); return; }
+    if (String(id) === String(state.activeId)) { closeDrawer(); setPanel(null); return; }
     if (state.activeId) {
       state.scrollPositions.set(String(state.activeId), els.transcript.scrollTop);
       releaseActiveClaim();
@@ -877,6 +1014,7 @@
     cancelReveal();
     clearAllTimers();
     setResponseStage(null);
+    setPanel(null);
     state.activeId = String(id);
     state.awaitingMessages = true;
     state.messages = [];
@@ -1212,6 +1350,7 @@
       head.appendChild(el('time', '', formatTime(message.answeredAt || message.createdAt)));
       stack.appendChild(head);
       const pending = message.pending === true || state.pendingVisual.has(id);
+      if (message.kind === 'ai-gen') head.appendChild(el('span', 'msg__kind', 'AI Gen'));
       if (pending && !state.reveal) {
         const thinking = el('div', 'thinking');
         const dots = el('span', 'thinking__dots');
@@ -1228,6 +1367,8 @@
         window.NeptuneMarkdown.renderInto(body, partial);
         if (state.reveal && state.reveal.id === id && !state.reveal.paused) body.appendChild(el('span', 'caret'));
         stack.appendChild(body);
+        images = imageStrip(message.images);
+        if (images) body.appendChild(images);
         if (full.trim()) {
           actions.appendChild(actionButton('Copy', ICONS.copy, () => {
             copyToClipboard(full).then((ok) => showToast(ok ? 'Response copied.' : 'Copy failed.'));
@@ -1426,10 +1567,59 @@
         updateSendState();
       });
       chip.appendChild(remove);
+      if (attachment.aiGen) chip.appendChild(el('span', 'preview__badge', 'AI Gen'));
       fragment.appendChild(chip);
     });
     els.attachments.replaceChildren(fragment);
     els.attachments.hidden = state.attachments.length === 0;
+  }
+
+  function watermarkImage(src) {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = image.naturalWidth || image.width;
+          canvas.height = image.naturalHeight || image.height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) { reject(new Error('Could not prepare that image.')); return; }
+          ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+          const base = Math.max(14, Math.round(Math.min(canvas.width, canvas.height) * 0.045));
+          const pad = Math.max(10, Math.round(base * 0.7));
+          const small = Math.max(11, Math.round(base * 0.72));
+          const big = Math.max(14, Math.round(base * 1.15));
+          const line1 = 'NEPTUNE AI';
+          const line2 = 'AI GEN';
+          ctx.font = '600 ' + small + 'px "Segoe UI", Arial, sans-serif';
+          const w1 = ctx.measureText(line1).width;
+          ctx.font = '700 ' + big + 'px "Segoe UI", Arial, sans-serif';
+          const w2 = ctx.measureText(line2).width;
+          const boxW = Math.ceil(Math.max(w1, w2) + pad * 2);
+          const boxH = Math.ceil(small + big + pad * 2.1);
+          const x = Math.max(0, canvas.width - boxW - pad);
+          const y = Math.max(0, canvas.height - boxH - pad);
+          ctx.fillStyle = 'rgba(250, 250, 249, 0.92)';
+          ctx.fillRect(x, y, boxW, boxH);
+          ctx.strokeStyle = '#5B6B66';
+          ctx.lineWidth = Math.max(1, Math.round(base * 0.08));
+          ctx.strokeRect(x + ctx.lineWidth / 2, y + ctx.lineWidth / 2, boxW - ctx.lineWidth, boxH - ctx.lineWidth);
+          ctx.fillStyle = '#202020';
+          ctx.textBaseline = 'top';
+          ctx.font = '600 ' + small + 'px "Segoe UI", Arial, sans-serif';
+          ctx.fillText(line1, x + pad, y + pad * 0.55);
+          ctx.font = '700 ' + big + 'px "Segoe UI", Arial, sans-serif';
+          ctx.fillText(line2, x + pad, y + pad * 0.65 + small);
+          const out = canvas.toDataURL('image/png');
+          if (!safeImage(out)) { reject(new Error('Could not prepare that image.')); return; }
+          resolve(out);
+        } catch (_) {
+          reject(new Error('Could not prepare that image.'));
+        }
+      };
+      image.onerror = () => reject(new Error('Could not prepare that image.'));
+      image.src = src;
+    });
   }
 
   function readImage(file) {
@@ -1437,10 +1627,19 @@
       if (!IMAGE_TYPE.test(file.type) || !file.type) { reject(new Error(file.name + ' is not a supported image.')); return; }
       if (file.size > MAX_IMAGE_BYTES) { reject(new Error(file.name + ' is over 4 MB.')); return; }
       const reader = new FileReader();
-      reader.onload = () => {
+      reader.onload = async () => {
         const src = String(reader.result || '');
         if (!safeImage(src)) { reject(new Error('Could not read ' + file.name + '.')); return; }
-        resolve({ name: file.name, src: src });
+        try {
+          if (IS_OPERATOR) {
+            const marked = await watermarkImage(src);
+            resolve({ name: file.name, src: marked, aiGen: true });
+            return;
+          }
+          resolve({ name: file.name, src: src, aiGen: false });
+        } catch (error) {
+          reject(error);
+        }
       };
       reader.onerror = () => reject(new Error('Could not read ' + file.name + '.'));
       reader.readAsDataURL(file);
@@ -1543,13 +1742,13 @@
     let payload;
     if (state.replaceTarget) {
       path = '/api/admin/reply';
-      payload = { id: state.replaceTarget, answer: text, replace: true };
+      payload = { id: state.replaceTarget, answer: text, replace: true, images: images };
       state.replaceTarget = null;
     } else {
       const pending = state.messages.find((m) => m.role === 'assistant' && m.pending === true);
       if (pending) {
         path = '/api/admin/reply';
-        payload = { id: pending.id, answer: text };
+        payload = { id: pending.id, answer: text, images: images };
       } else {
         path = '/api/admin/send';
         payload = { conversationId: state.activeId, text: text, images: images };
@@ -2128,6 +2327,8 @@
       els.claimChip.hidden = true;
       els.claimNote.hidden = true;
       if (els.claimNext) els.claimNext.hidden = true;
+      if (els.topbarClaimNext) els.topbarClaimNext.hidden = true;
+      if (els.quickClaimNext) els.quickClaimNext.hidden = true;
       updateSendState();
       return;
     }
@@ -2144,10 +2345,12 @@
     els.claimNote.textContent = state.activeClaimOther
       ? claimLabel(claim) + '. Wait for them to finish.'
       : '';
-    if (els.claimNext) {
-      els.claimNext.hidden = !state.ready || !state.adminKey;
-      els.claimNext.disabled = state.claimBusy;
-    }
+    const showClaimNext = !!(state.ready && state.adminKey);
+    [els.claimNext, els.topbarClaimNext, els.quickClaimNext].forEach((btn) => {
+      if (!btn) return;
+      btn.hidden = !showClaimNext;
+      btn.disabled = state.claimBusy;
+    });
     updateSendState();
   }
 
@@ -2627,10 +2830,18 @@
     els.operatorBadge.hidden = !IS_OPERATOR;
     els.newOperatorChat.hidden = !IS_OPERATOR;
     els.claimNext.hidden = !IS_OPERATOR;
+    if (els.topbarClaimNext) els.topbarClaimNext.hidden = !IS_OPERATOR;
+    if (els.quickClaimNext) els.quickClaimNext.hidden = !IS_OPERATOR;
+    if (els.topbarNotifications) els.topbarNotifications.hidden = !IS_OPERATOR;
+    if (els.quickNotifications) els.quickNotifications.hidden = !IS_OPERATOR;
     els.noticeText.textContent = IS_OPERATOR
       ? "Questions arrive here. Type an answer and it appears in the user's chat. Neptune AI runs on limited infrastructure, so replies take a while."
       : DEFAULT_NOTICE;
     state.ready = true;
+    applyDisplayPrefs();
+    syncViewControls();
+    renderProfile();
+    renderSettings();
     resizeDraft();
     updateSendState();
     connectEventStream();
@@ -2639,13 +2850,17 @@
   }
 
   async function loadPublicNotice() {
-    if (IS_OPERATOR) return;
+    if (IS_OPERATOR) {
+      if (els.settingsNote) els.settingsNote.textContent = els.noticeText.textContent || DEFAULT_NOTICE;
+      return;
+    }
     try {
       const data = await api('/api/settings');
       if (data && typeof data.noticeText === 'string' && data.noticeText.trim()) {
         els.noticeText.textContent = data.noticeText;
       }
     } catch (_) { /* keep the static notice */ }
+    if (els.settingsNote) els.settingsNote.textContent = els.noticeText.textContent || DEFAULT_NOTICE;
   }
 
   async function openSharedConversation() {
@@ -2681,10 +2896,7 @@
     els.sidebarToggle.addEventListener('click', () => setCollapsed(!document.body.classList.contains('is-collapsed')));
     els.mobileMenu.addEventListener('click', openDrawer);
     els.scrim.addEventListener('click', closeDrawer);
-    els.searchButton.addEventListener('click', () => {
-      setCollapsed(false);
-      els.search.focus();
-    });
+    els.searchButton.addEventListener('click', openSearch);
     els.search.addEventListener('input', () => { state.search = els.search.value; renderSidebar(); });
     els.visitorFilter.addEventListener('change', () => {
       state.visitorFilter = els.visitorFilter.value || 'all';
@@ -2693,14 +2905,42 @@
     els.newChat.addEventListener('click', newChat);
     els.newOperatorChat.addEventListener('click', () => createConversation('Operator chat', true));
     els.claimNext.addEventListener('click', claimNextPending);
-    els.archiveToggle.addEventListener('click', () => {
-      state.view = state.view === 'active' ? 'archived' : 'active';
-      els.archiveToggle.textContent = state.view === 'active' ? 'Show archived chats' : 'Show active chats';
-      loadConversations();
-    });
+    els.archiveToggle.addEventListener('click', () => setView(state.view === 'active' ? 'archived' : 'active'));
     els.themeButton.addEventListener('click', () => themeMenu(els.themeButton));
-    els.settingsButton.addEventListener('click', () => settingsMenu(els.settingsButton));
-    els.profileButton.addEventListener('click', () => profileMenu(els.profileButton));
+    els.settingsButton.addEventListener('click', () => setPanel('settings'));
+    els.profileButton.addEventListener('click', () => setPanel('profile'));
+    els.topbarSearch.addEventListener('click', openSearch);
+    els.topbarArchive.addEventListener('click', () => setView(state.view === 'active' ? 'archived' : 'active'));
+    els.topbarClaimNext.addEventListener('click', claimNextPending);
+    els.topbarNotifications.addEventListener('click', () => notificationModal(els.topbarNotifications));
+    els.topbarTheme.addEventListener('click', () => themeMenu(els.topbarTheme));
+    els.topbarSettings.addEventListener('click', () => setPanel('settings'));
+    els.topbarProfile.addEventListener('click', () => setPanel('profile'));
+    els.quickSearch.addEventListener('click', openSearch);
+    els.quickArchive.addEventListener('click', () => setView(state.view === 'active' ? 'archived' : 'active'));
+    els.quickClaimNext.addEventListener('click', claimNextPending);
+    els.quickNotifications.addEventListener('click', () => notificationModal(els.quickNotifications));
+    els.quickTheme.addEventListener('click', () => themeMenu(els.quickTheme));
+    els.quickSettings.addEventListener('click', () => setPanel('settings'));
+    els.quickProfile.addEventListener('click', () => setPanel('profile'));
+    els.profileClose.addEventListener('click', () => setPanel(null));
+    els.settingsClose.addEventListener('click', () => setPanel(null));
+    els.profileOpenSettings.addEventListener('click', () => setPanel('settings'));
+    els.profileUseOtherName.addEventListener('click', resetVisitor);
+    els.profileSignOut.addEventListener('click', forgetAdminKey);
+    els.settingsTheme.addEventListener('change', () => { state.theme = els.settingsTheme.value; storageSet(THEME_KEY, state.theme); applyTheme(); renderProfile(); });
+    els.settingsTextSize.addEventListener('change', () => setTextSize(els.settingsTextSize.value));
+    els.settingsDensity.addEventListener('change', () => setDensity(els.settingsDensity.value));
+    els.settingsViewMode.addEventListener('change', () => setView(els.settingsViewMode.value));
+    els.settingsModel.addEventListener('change', () => selectModel(els.settingsModel.value));
+    els.settingsNotifySounds.addEventListener('change', () => { state.notifySounds = !!els.settingsNotifySounds.checked; storageSet(NOTIFY_SOUNDS_KEY, state.notifySounds ? '1' : '0'); if (state.notifySounds) playNotificationBlip(); });
+    els.settingsNotifyEnable.addEventListener('click', () => notificationModal(els.settingsNotifyEnable));
+    els.settingsCopyId.addEventListener('click', () => {
+      if (!state.activeId) { showToast('Open a chat first.'); return; }
+      copyToClipboard(state.activeId).then((ok) => showToast(ok ? 'ID copied.' : 'Copy failed.'));
+    });
+    els.settingsOperatorAccounts.addEventListener('click', () => operatorsModal(els.settingsOperatorAccounts));
+    els.settingsSessionAction.addEventListener('click', () => { if (IS_OPERATOR) forgetAdminKey(); else resetVisitor(); });
     els.modelButton.addEventListener('click', () => modelMenu(els.modelButton));
     els.shareButton.addEventListener('click', () => shareConversation());
     els.moreButton.addEventListener('click', () => moreMenu(els.moreButton));
