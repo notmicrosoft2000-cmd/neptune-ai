@@ -87,6 +87,90 @@ git push
 
 Then use WispByte's GitHub **Redeploy/Update** action. If the integration refreshes on boot, a normal **Restart** is enough. The startup command only runs Node. If the deployment fails because of local modifications on the host, restore the tracked files from GitHub in WispByte rather than forcing a push from local.
 
+## Host on your own Ubuntu server
+
+The app only needs Node 18+ and a writable `data/` directory. It has no npm dependencies. On the current home server it runs as a user systemd service from `/home/nept/neptune-ai` on port `12105`.
+
+Install once, over SSH:
+
+```bash
+git clone -b main https://github.com/notmicrosoft2000-cmd/neptune-ai.git ~/neptune-ai
+mkdir -p ~/neptune-ai/data
+# Copy an existing store.json here if you want to keep users, chats, bans, settings, and operator tokens.
+```
+
+Create `~/.config/systemd/user/neptune-ai.service`. Use the absolute Node path; systemd does not load nvm from a shell profile.
+
+```ini
+[Unit]
+Description=Neptune AI human-answered chat server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/nept/neptune-ai
+Environment=PORT=12105
+Environment=ADMIN_KEY=replace-with-your-token
+ExecStart=/home/nept/.nvm/versions/node/v24.21.0/bin/node /home/nept/neptune-ai/server.js
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=neptune-ai
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target
+```
+
+Then enable it:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now neptune-ai.service
+systemctl --user status --no-pager neptune-ai.service
+curl -sS http://127.0.0.1:12105/api/health
+```
+
+Confirm the service survives logout with `loginctl show-user "$USER" | grep Linger`. If `Linger=no`, run `sudo loginctl enable-linger "$USER"` once.
+
+Create `~/bin/neptune-ai-update` for updates:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$HOME/neptune-ai"
+git fetch origin main
+git reset --hard origin/main
+systemctl --user restart neptune-ai.service
+systemctl --user status --no-pager neptune-ai.service
+```
+
+`git reset --hard` here only replaces tracked code. `data/store.json` is ignored and survives updates.
+
+### DNS and HTTPS with Cloudflare Tunnel
+
+The recommended setup is Cloudflare Tunnel because it avoids router port forwarding and lets Cloudflare terminate HTTPS. The home server already has a named tunnel running for other services.
+
+In Cloudflare Zero Trust:
+
+1. Open **Networks → Tunnels** and choose the tunnel running on the server.
+2. Open **Configure → Public Hostname → Add a public hostname**.
+3. Set:
+   - Subdomain: `ai`
+   - Domain: `neptuneproductions.dpdns.org`
+   - Path: leave blank
+   - Service type: `HTTP`
+   - URL: `localhost:12105`
+4. In Cloudflare **DNS → Records**, remove any old placeholder `A` record named `ai`. The tunnel route should create a proxied `CNAME` for `ai` pointing at `<tunnel-id>.cfargotunnel.com`.
+5. Test `https://ai.neptuneproductions.dpdns.org/api/health`.
+
+Do not append `:12105` to the public URL. The tunnel maps the hostname to that local port.
+
+Alternative without a tunnel: create an `A` or dynamic-DNS record for `ai.neptuneproductions.dpdns.org` pointing at the home public IP, route it through Cloudflare, and forward an external port on the router to `192.168.99.56:12105`. This exposes the home IP and depends on the router and ISP, so the tunnel is preferred.
+
 ### Identity and tokens
 
 Three fixed operator identities:
