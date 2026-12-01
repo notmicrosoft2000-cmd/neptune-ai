@@ -181,10 +181,10 @@ All JSON responses use `application/json; charset=utf-8` and `Cache-Control: no-
 | `POST /api/admin/claims/release` | Release a claim | `{ok:true}` always |
 | `POST /api/admin/claims/next` | Claim the oldest unclaimed pending reply | `{conversationId, messageId, claim}`; 404 if none |
 | `GET /api/admin/pending` | Newest pending replies | `{pending:[{...message, claim, conversation, question}]}` |
+| `GET /api/admin/stats` | Operator session counters | `{pending, claimed, unclaimed, answeredToday, averageResponseMs}`; average is over replies answered today, `null` when none |
 | `POST /api/admin/reply` | Write an answer | `{id, answer, images?, replace?}`; `answer` may be empty when `images` are present; assistant image replies get `kind:'ai-gen'`; `{message}`; 409 if another operator holds the claim |
 | `POST /api/admin/send` | Proactive operator message | `{conversationId, text?, images?}`; text may be empty when images are present; image messages get `kind:'ai-gen'`; `{message}` |
-| `GET /api/admin/conversations` | All chats, grouped by client | `{conversations:[{...conv, pending, claim}]}` |
-| `POST /api/admin/conversations` | Create an operator chat | `{conversation}` with `userId:'operator'` |
+| `GET /api/admin/conversations` | All chats, grouped by client | `{conversations:[{...conv, pending, claim}]}`; operator chat creation is not available |
 | `GET /api/admin/messages` | Transcript | `?conversationId`; `{messages, thinkingText}` |
 
 ### MAIN-only

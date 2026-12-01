@@ -10,9 +10,50 @@
   const NOTIFY_SOUNDS_KEY = 'neptune.notifySounds';
   const TEXT_SIZE_KEY = 'neptune.textSize';
   const DENSITY_KEY = 'neptune.density';
+  const AVATAR_KEY = 'neptune.avatar';
+  const QUICK_REPLIES_KEY = 'neptune.quickReplies';
+  const QUEUE_FILTER_KEY = 'neptune.queueFilter';
   const CLAIM_HEARTBEAT_MS = 15000;
   const MODELS = ['Standard', 'Concise', 'Detailed'];
-  const DEFAULT_THINKING = 'Neptune AI is thinking.';
+  const GENERATING_IMAGE = 'Preparing image…';
+  const GREETINGS = [
+    'Hi {name}. What do you want to figure out?',
+    '{name}, what’s on your mind?',
+    'Ask away, {name}. Replies can take a bit.',
+    'Hi {name}. What question can I help with?',
+    '{name}, tell me what you need.',
+    'Good to see you, {name}. What are we working on?',
+    'Hi {name}. Go ahead when you’re ready.',
+    '{name}, what would you like to know?'
+  ];
+  const HERO_SUBTITLES = [
+    'Write a question below, or pick a suggestion. Replies can take a while.',
+    'Neptune AI answers here. Please allow a little time for each reply.',
+    'Start with a question or choose a suggestion. Replies take a bit.',
+    'Type what you need below. A reply will arrive shortly.',
+    'Neptune AI runs on limited infrastructure, so replies can take a while.',
+    'Ask one question at a time so the reply can stay focused.',
+    'Attach an image if it helps explain what you need.',
+    'Replies may arrive slowly; the chat keeps your place.'
+  ];
+  const THINKING_LINES = [
+    'Thinking', 'Thinking it through', 'Checking the details',
+    'Putting an answer together', 'Looking at your question'
+  ];
+  const THINKING_PRESETS = ['Thinking', 'Thinking it through', 'Checking the details', 'Almost there'];
+  const MODEL_PROFILES = {
+    Standard: { baseChunkRatio: 70, baseInterval: 22, pauseEvery: 0 },
+    Concise: { baseChunkRatio: 34, baseInterval: 10, pauseEvery: 0 },
+    Detailed: { baseChunkRatio: 110, baseInterval: 40, pauseEvery: 8 }
+  };
+  const AVATAR_PALETTE = [
+    { bg: '#5B6B66', fg: '#FFFFFF' },
+    { bg: '#7A5B66', fg: '#FFFFFF' },
+    { bg: '#5B667A', fg: '#FFFFFF' },
+    { bg: '#8A6C3F', fg: '#FFFFFF' },
+    { bg: '#E4E9E6', fg: '#202020' },
+    { bg: '#E7E1E9', fg: '#202020' }
+  ];
   const DEFAULT_NOTICE = 'Neptune AI runs on limited infrastructure. Replies can take a while.';
   // Same eight defaults the server ships; used when the server has none saved.
   const NOTICE_PRESETS = [
@@ -45,44 +86,48 @@
 
   const $ = (id) => document.getElementById(id);
   const els = {
-    appShell: $('app-shell'), main: $('main'), sidebar: $('sidebar'), sidebarToggle: $('sidebar-toggle'),
+    appShell: $('app-shell'), main: $('main'), sidebarToggle: $('sidebar-toggle'),
     newChat: $('new-chat'), search: $('search'), searchButton: $('search-button'),
     visitorFilterWrap: $('visitor-filter-wrap'), visitorFilter: $('visitor-filter'),
-    newOperatorChat: $('new-operator-chat'), claimNext: $('claim-next'), groups: $('conversation-groups'),
+    queueFilterWrap: $('queue-filter-wrap'), queueFilter: $('queue-filter'),
+    operatorStats: $('operator-stats'), statPending: $('stat-pending'), statUnclaimed: $('stat-unclaimed'),
+    statAnsweredToday: $('stat-answered-today'), statAvgReply: $('stat-avg-reply'),
+    claimNext: $('claim-next'), groups: $('conversation-groups'),
     sidebarEmpty: $('sidebar-empty'), archiveToggle: $('archive-toggle'),
-    themeButton: $('theme-button'), settingsButton: $('settings-button'),
+    settingsButton: $('settings-button'),
     profileButton: $('profile-button'), profileAvatar: $('profile-avatar'),
     profileName: $('profile-name'), profileSub: $('profile-sub'), scrim: $('sidebar-scrim'),
     mobileMenu: $('mobile-menu'), title: $('conversation-title'), subtitle: $('conversation-subtitle'),
     operatorBadge: $('operator-badge'), modelButton: $('model-button'), modelLabel: $('model-label'),
-    shareButton: $('share-button'), moreButton: $('more-button'), claimChip: $('claim-chip'), notice: $('notice'), noticeText: $('notice-text'),
-    quickbar: $('quickbar'), quickSearch: $('quick-search'), quickArchive: $('quick-archive'),
-    quickClaimNext: $('quick-claim-next'), quickNotifications: $('quick-notifications'),
-    quickTheme: $('quick-theme'), quickSettings: $('quick-settings'), quickProfile: $('quick-profile'),
-    topbarSearch: $('topbar-search'), topbarArchive: $('topbar-archive'), topbarArchiveLabel: $('topbar-archive-label'),
-    topbarClaimNext: $('topbar-claim-next'), topbarNotifications: $('topbar-notifications'),
-    topbarTheme: $('topbar-theme'), topbarSettings: $('topbar-settings'), topbarProfile: $('topbar-profile'),
+    shareButton: $('share-button'), moreButton: $('more-button'), claimChip: $('claim-chip'), noticeText: $('notice-text'),
+    topbarThinking: $('topbar-thinking'), topbarNotice: $('topbar-notice'), topbarClaimNext: $('topbar-claim-next'),
     profileView: $('profile-view'), profileClose: $('profile-close'), profileViewTitle: $('profile-view-title'),
     profileViewSub: $('profile-view-sub'), profileViewName: $('profile-view-name'), profileViewSession: $('profile-view-session'),
     profileRoleCard: $('profile-role-card'), profileViewRole: $('profile-view-role'),
     profileTokenCard: $('profile-token-card'), profileViewToken: $('profile-view-token'),
     profileViewTheme: $('profile-view-theme'), profileOpenSettings: $('profile-open-settings'),
     profileUseOtherName: $('profile-use-other-name'), profileSignOut: $('profile-sign-out'),
+    profileViewAvatar: $('profile-view-avatar'), profileChangePhoto: $('profile-change-photo'),
+    profileRemovePhoto: $('profile-remove-photo'), profilePhotoInput: $('profile-photo-input'),
+    profileClearDevice: $('profile-clear-device'),
     settingsView: $('settings-view'), settingsClose: $('settings-close'), settingsTheme: $('settings-theme'),
     settingsTextSize: $('settings-text-size'), settingsDensity: $('settings-density'),
     settingsViewMode: $('settings-view-mode'), settingsModel: $('settings-model'),
-    settingsOperatorGroup: $('settings-operator-group'), settingsNotifySounds: $('settings-notify-sounds'),
+    settingsNotifySounds: $('settings-notify-sounds'), settingsBrowserNotifyRow: $('settings-browser-notify-row'),
     settingsNotifyEnable: $('settings-notify-enable'), settingsCopyId: $('settings-copy-id'),
     settingsOperatorAccountsRow: $('settings-operator-accounts-row'), settingsOperatorAccounts: $('settings-operator-accounts'),
     settingsSessionActionLabel: $('settings-session-action-label'), settingsSessionAction: $('settings-session-action'),
-    settingsNote: $('settings-note'),
+    settingsClearDevice: $('settings-clear-device'), settingsNote: $('settings-note'),
+    settingsQuickRepliesGroup: $('settings-quick-replies-group'), settingsQuickReplies: $('settings-quick-replies'),
+    settingsQuickRepliesSave: $('settings-quick-replies-save'),
     transcriptWrap: $('transcript-wrap'),
     transcript: $('transcript'), welcome: $('welcome'), welcomeTitle: $('welcome-title'),
     welcomeSubtitle: $('welcome-subtitle'), suggestions: $('suggestions'), messageList: $('message-list'),
-    scrollBottom: $('scroll-bottom'), composerError: $('composer-error'), claimNote: $('claim-note'), pausedBar: $('paused-bar'),
-    pausedResume: $('paused-resume'), composerForm: $('composer-form'), attachments: $('attachments'),
+    scrollBottom: $('scroll-bottom'), composerError: $('composer-error'), claimNote: $('claim-note'),
+    composerForm: $('composer-form'), attachments: $('attachments'),
     composerBox: $('composer-box'), composerDrop: $('composer-drop'), composerArea: $('composer-area'),
     landing: $('landing'), heroLockup: $('hero-lockup'), heroMark: $('hero-mark'),
+    heroTitle: $('hero-title'), heroSubtitle: $('hero-subtitle'),
     composerSlot: $('composer-slot'), suggestionsSlot: $('suggestions-slot'),
     attachButton: $('attach-button'), fileInput: $('file-input'),
     draft: $('draft'), sendButton: $('send-button'), sendIcon: $('send-icon'), sendLabel: $('send-label'),
@@ -91,7 +136,7 @@
     registerError: $('register-error'), registerButton: $('register-button'),
     adminGate: $('admin-gate'), adminForm: $('admin-form'), adminKey: $('admin-key'),
     adminError: $('admin-error'), adminButton: $('admin-button'),
-    modal: $('modal'), modalTitle: $('modal-title'), modalHelp: $('modal-help'),
+    modal: $('modal'), modalPanel: $('modal-panel'), modalTitle: $('modal-title'), modalHelp: $('modal-help'),
     modalInput: $('modal-input'), modalTextarea: $('modal-textarea'), modalExtra: $('modal-extra'),
     modalError: $('modal-error'), modalCancel: $('modal-cancel'), modalPrimary: $('modal-primary'),
     lightbox: $('lightbox'), lightboxImage: $('lightbox-image'), lightboxClose: $('lightbox-close')
@@ -106,12 +151,20 @@
     adminKey: storageGet(ADMIN_KEY) || '',
     adminIdentity: null,
     visitorFilter: 'all',
+    queueFilter: ['all', 'pending', 'unclaimed', 'mine'].indexOf(storageGet(QUEUE_FILTER_KEY)) >= 0
+      ? storageGet(QUEUE_FILTER_KEY) : 'all',
+    quickReplies: readQuickReplies(),
     collapsedUserGroups: new Set(),
     modalCloseTimer: null,
     newMessageIds: new Set(),
     animatedMessageIds: new Set(),
     model: 'Standard',
-    thinkingText: DEFAULT_THINKING,
+    thinkingText: '',
+    thinkingCustom: false,
+    randomThinking: '',
+    thinkingCycleTimer: null,
+    greeting: null,
+    avatar: safeImage(storageGet(AVATAR_KEY)) ? storageGet(AVATAR_KEY) : '',
     conversations: [],
     activeId: null,
     needsRestore: true,
@@ -159,6 +212,11 @@
     eventSourceKey: '',
     eventReconnectTimer: null,
     eventBackoff: 1000,
+    imageGenerating: new Set(),
+    elapsedTimer: null,
+    lastAiGenImage: null,
+    stats: null,
+    statsLoading: false,
     responseStage: null,
     responseStageTimer: null,
     responseStageDoneTimer: null
@@ -167,7 +225,10 @@
   /* ---------- utilities ---------- */
 
   function storageGet(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
-  function storageSet(key, value) { try { localStorage.setItem(key, value); } catch (_) { /* storage unavailable */ } }
+  function storageSet(key, value) {
+    try { localStorage.setItem(key, value); return true; }
+    catch (_) { return false; }
+  }
   function storageRemove(key) { try { localStorage.removeItem(key); } catch (_) { /* storage unavailable */ } }
 
   function el(tag, className, text) {
@@ -189,6 +250,149 @@
 
   function safeImage(src) { return typeof src === 'string' && SAFE_IMAGE.test(src); }
   function textOf(message) { return message && message.text != null ? String(message.text) : ''; }
+
+  function randomItem(list) { return list[Math.floor(Math.random() * list.length)]; }
+  function randomBetween(min, max) { return min + Math.floor(Math.random() * (max - min + 1)); }
+
+  function readQuickReplies() {
+    let parsed = null;
+    try { parsed = JSON.parse(storageGet(QUICK_REPLIES_KEY) || '[]'); } catch (_) { parsed = null; }
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item) => typeof item === 'string' && item.trim() && item.length <= 500).slice(0, 20);
+  }
+
+  function persistQuickReplies(list) {
+    state.quickReplies = list.slice(0, 20);
+    storageSet(QUICK_REPLIES_KEY, JSON.stringify(state.quickReplies));
+  }
+
+  function avatarColor(name) {
+    const value = String(name || '').toLowerCase();
+    let hash = 0;
+    for (let i = 0; i < value.length; i += 1) hash = (hash * 31 + value.charCodeAt(i)) % 1000003;
+    return AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
+  }
+
+  function avatarNode(name, className, useLocalPhoto) {
+    const node = el('span', className);
+    const label = String(name || '').trim();
+    const initial = label.charAt(0).toUpperCase() || '?';
+    const color = avatarColor(label || 'visitor');
+    node.style.backgroundColor = color.bg;
+    node.style.color = color.fg;
+    node.setAttribute('aria-hidden', 'true');
+    if (useLocalPhoto && state.avatar) {
+      const img = el('img');
+      img.src = state.avatar;
+      img.alt = '';
+      node.appendChild(img);
+    } else {
+      node.textContent = initial;
+    }
+    return node;
+  }
+
+  function refreshLocalAvatars() {
+    const name = IS_OPERATOR ? identityName() : (state.username || 'Visitor');
+    els.profileAvatar.replaceChildren();
+    const sidebarAvatar = avatarNode(name, '', true);
+    Array.from(sidebarAvatar.attributes).forEach((attr) => els.profileAvatar.setAttribute(attr.name, attr.value));
+    while (els.profileAvatar.firstChild) els.profileAvatar.removeChild(els.profileAvatar.firstChild);
+    Array.from(sidebarAvatar.childNodes).forEach((child) => els.profileAvatar.appendChild(child));
+    if (state.activePanel === 'profile') renderProfile();
+  }
+
+  function readAvatarImage(file) {
+    return new Promise((resolve, reject) => {
+      if (!file || !IMAGE_TYPE.test(file.type) || !file.type) {
+        reject(new Error('Choose a PNG, JPEG, GIF, WebP, AVIF or BMP image.'));
+        return;
+      }
+      if (file.size > MAX_IMAGE_BYTES) { reject(new Error('That photo is over 4 MB.')); return; }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Could not read that photo.'));
+      reader.onload = () => {
+        const src = String(reader.result || '');
+        if (!safeImage(src)) { reject(new Error('Could not read that photo.')); return; }
+        const image = new Image();
+        image.onerror = () => reject(new Error('Could not read that photo.'));
+        image.onload = () => {
+          try {
+            const canvas = document.createElement('canvas');
+            const size = 128;
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) { reject(new Error('Could not prepare that photo.')); return; }
+            const side = Math.min(image.naturalWidth || image.width, image.naturalHeight || image.height);
+            if (!side) { reject(new Error('Could not prepare that photo.')); return; }
+            const sx = ((image.naturalWidth || image.width) - side) / 2;
+            const sy = ((image.naturalHeight || image.height) - side) / 2;
+            ctx.drawImage(image, sx, sy, side, side, 0, 0, size, size);
+            const out = canvas.toDataURL('image/jpeg', 0.82);
+            if (!safeImage(out)) { reject(new Error('Could not prepare that photo.')); return; }
+            resolve(out);
+          } catch (_) { reject(new Error('Could not prepare that photo.')); }
+        };
+        image.src = src;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function changeAvatar(file) {
+    if (!file) return;
+    try {
+      const src = await readAvatarImage(file);
+      if (!storageSet(AVATAR_KEY, src)) {
+        showToast('Storage is full; that photo was not saved.');
+        return;
+      }
+      state.avatar = src;
+      refreshLocalAvatars();
+      renderMessages();
+      showToast('Photo saved on this device.');
+    } catch (error) {
+      showToast(error.message || 'Could not save that photo.');
+    }
+  }
+
+  function removeAvatar() {
+    storageRemove(AVATAR_KEY);
+    state.avatar = '';
+    refreshLocalAvatars();
+    renderMessages();
+    showToast('Photo removed.');
+  }
+
+  function clearDevice(trigger) {
+    openModal({
+      title: 'Clear this device',
+      helper: IS_OPERATOR
+        ? 'Remove saved display preferences. Your operator token and quick replies stay on this device.'
+        : 'Remove your saved name, display preferences and draft on this device. You will return to the start screen.',
+      showField: false,
+      primaryLabel: 'Clear',
+      destructive: true,
+      trigger: trigger,
+      primary: () => {
+        const displayKeys = [AVATAR_KEY, TEXT_SIZE_KEY, DENSITY_KEY, THEME_KEY,
+          NOTIFY_SOUNDS_KEY, COLLAPSED_KEY, QUEUE_FILTER_KEY];
+        displayKeys.forEach(storageRemove);
+        if (!IS_OPERATOR) {
+          displayKeys.concat([USER_ID_KEY, USERNAME_KEY]).forEach(storageRemove);
+          try {
+            for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+              const key = localStorage.key(i);
+              if (key && /^neptune\..*[Dd]raft/.test(key)) storageRemove(key);
+            }
+          } catch (_) { /* storage unavailable */ }
+        }
+        window.location.reload();
+        return true;
+      }
+    });
+  }
 
   function markNewMessage(message) {
     if (message && message.id !== undefined) state.newMessageIds.add(String(message.id));
@@ -302,7 +506,7 @@
   function announce(text) { els.announcer.textContent = text; }
 
   function setThinkingText(value, animate) {
-    const next = typeof value === 'string' && value.trim() ? value : DEFAULT_THINKING;
+    const next = typeof value === 'string' ? value.trim() : '';
     if (next === state.thinkingText) return;
     state.thinkingText = next;
     if (!IS_OPERATOR) {
@@ -327,7 +531,16 @@
 
   function readThinkingFrom(data, animate) {
     if (data && Object.prototype.hasOwnProperty.call(data, 'thinkingText')) {
-      setThinkingText(data.thinkingText, animate);
+      const raw = data.thinkingText;
+      const nextCustom = !!(raw && String(raw).trim());
+      const nextText = nextCustom ? String(raw).trim() : '';
+      const changed = nextCustom !== state.thinkingCustom || nextText !== state.thinkingText;
+      state.thinkingCustom = nextCustom;
+      if (changed) {
+        stopThinkingCycle();
+        setThinkingText(nextText, animate);
+      }
+      if (!state.thinkingCustom && visitorPendingReply()) startThinkingCycle();
     }
   }
 
@@ -347,7 +560,8 @@
     const config = Object.assign({
       title: '', helper: '', value: '', placeholder: '', multiline: false,
       showField: true, select: false, maxLength: 0, trigger: null,
-      primaryLabel: 'Save', destructive: false, primary: null, extra: null
+      primaryLabel: 'Save', destructive: false, primary: null, extra: null,
+      thinkingPresets: false
     }, options);
     const session = { config: config, trigger: config.trigger || document.activeElement, extra: {} };
     state.modal = session;
@@ -362,6 +576,8 @@
     if (config.maxLength) field.setAttribute('maxlength', String(config.maxLength));
     else field.removeAttribute('maxlength');
     els.modalExtra.replaceChildren();
+    els.modalPanel.classList.toggle('is-thinking', !!config.thinkingPresets);
+    els.modalPanel.insertBefore(els.modalExtra, config.thinkingPresets ? els.modalTextarea : els.modalError);
     if (typeof config.extra === 'function') config.extra(els.modalExtra, session.extra);
     els.modalPrimary.textContent = config.primaryLabel;
     els.modalPrimary.classList.toggle('tiny-btn--danger', !!config.destructive);
@@ -393,6 +609,8 @@
       if (state.modal) return;
       els.modal.hidden = true;
       els.modal.classList.remove('is-closing');
+      els.modalPanel.classList.remove('is-thinking');
+      els.modalPanel.insertBefore(els.modalExtra, els.modalError);
       els.modalExtra.replaceChildren();
       els.modalInput.value = '';
       els.modalTextarea.value = '';
@@ -442,7 +660,6 @@
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', dark ? '#171717' : '#FAFAF9');
     const label = state.theme === 'light' ? 'Light' : state.theme === 'dark' ? 'Dark' : 'System';
-    els.themeButton.title = 'Theme: ' + label;
     if (els.settingsTheme) els.settingsTheme.value = state.theme;
     if (els.profileViewTheme) els.profileViewTheme.textContent = label;
   }
@@ -452,6 +669,15 @@
     document.documentElement.setAttribute('data-density', state.density);
     if (els.settingsTextSize) els.settingsTextSize.value = state.textSize;
     if (els.settingsDensity) els.settingsDensity.value = state.density;
+  }
+
+  function applyModelPresentation() {
+    const key = MODELS.indexOf(state.model) >= 0 ? state.model.toLowerCase() : 'standard';
+    document.body.classList.remove('model-standard', 'model-concise', 'model-detailed');
+    document.body.classList.add('model-' + key);
+    els.transcript.setAttribute('data-model', key);
+    els.modelLabel.textContent = 'Neptune AI / ' + state.model;
+    els.composerModel.textContent = 'Neptune AI / ' + state.model;
   }
 
   function setTextSize(size) {
@@ -469,17 +695,7 @@
   function syncViewControls() {
     const archived = state.view === 'archived';
     const label = archived ? 'Show active chats' : 'Show archived chats';
-    const short = archived ? 'Active chats' : 'Archived chats';
     els.archiveToggle.textContent = label;
-    if (els.topbarArchiveLabel) els.topbarArchiveLabel.textContent = archived ? 'Active' : 'Archive';
-    if (els.topbarArchive) {
-      els.topbarArchive.setAttribute('aria-label', label);
-      els.topbarArchive.title = label;
-    }
-    if (els.quickArchive) {
-      els.quickArchive.textContent = short;
-      els.quickArchive.setAttribute('aria-label', label);
-    }
     if (els.settingsViewMode) els.settingsViewMode.value = state.view;
   }
 
@@ -492,6 +708,7 @@
   function setPanel(panel) {
     const next = panel === 'profile' || panel === 'settings' ? panel : null;
     state.activePanel = next;
+    if (next) stopElapsedTimer();
     els.profileView.hidden = next !== 'profile';
     els.settingsView.hidden = next !== 'settings';
     const hideChat = !!next;
@@ -509,11 +726,11 @@
       requestAnimationFrame(() => close.focus({ preventScroll: true }));
     } else if (!hideChat) {
       updateScrollButton();
+      if (state.messages.some((m) => m.role === 'assistant' && (m.pending === true
+        || state.pendingVisual.has(String(m.id)) || state.imageGenerating.has(String(m.id))))) {
+        startElapsedTimer();
+      }
     }
-  }
-
-  function togglePanel(panel) {
-    setPanel(state.activePanel === panel ? null : panel);
   }
 
   function openSearch() {
@@ -531,6 +748,8 @@
       : 'Your session details for this device.';
     els.profileViewName.textContent = name;
     els.profileViewSession.textContent = IS_OPERATOR ? 'Operator session on this device' : 'Local session on this device';
+    els.profileViewAvatar.replaceChildren(avatarNode(name, '', true));
+    els.profileRemovePhoto.hidden = !state.avatar;
     els.profileRoleCard.hidden = !IS_OPERATOR;
     els.profileTokenCard.hidden = !IS_OPERATOR;
     if (IS_OPERATOR) {
@@ -548,7 +767,9 @@
     els.settingsTheme.value = state.theme;
     els.settingsModel.value = state.model;
     els.settingsNotifySounds.checked = !!state.notifySounds;
-    els.settingsOperatorGroup.hidden = !IS_OPERATOR;
+    els.settingsBrowserNotifyRow.hidden = !IS_OPERATOR;
+    els.settingsQuickRepliesGroup.hidden = !IS_OPERATOR;
+    els.settingsQuickReplies.value = state.quickReplies.join('\n');
     els.settingsOperatorAccountsRow.hidden = !(IS_OPERATOR && state.adminIdentity && state.adminIdentity.role === 'main');
     els.settingsSessionActionLabel.textContent = IS_OPERATOR ? 'Sign out' : 'Use another name';
     els.settingsSessionAction.textContent = IS_OPERATOR ? 'Sign out' : 'Continue';
@@ -615,27 +836,6 @@
     if (first) first.focus();
   }
 
-  function themeMenu(anchor) {
-    openMenu(anchor, [
-      { labelText: 'Theme' },
-      { label: 'Light', selected: state.theme === 'light', action: () => { state.theme = 'light'; storageSet(THEME_KEY, state.theme); applyTheme(); } },
-      { label: 'Dark', selected: state.theme === 'dark', action: () => { state.theme = 'dark'; storageSet(THEME_KEY, state.theme); applyTheme(); } },
-      { label: 'System', selected: state.theme === 'system', action: () => { state.theme = 'system'; storageSet(THEME_KEY, state.theme); applyTheme(); } }
-    ]);
-  }
-
-  function settingsMenu(anchor) {
-    openMenu(anchor, [
-      { labelText: 'Settings' },
-      { label: 'Open settings', action: () => setPanel('settings') },
-      { label: state.view === 'active' ? 'Show archived chats' : 'Show active chats', action: () => setView(state.view === 'active' ? 'archived' : 'active') },
-      { label: 'Copy conversation ID', action: () => {
-        if (!state.activeId) { showToast('Open a chat first.'); return; }
-        copyToClipboard(state.activeId).then((ok) => showToast(ok ? 'ID copied.' : 'Copy failed.'));
-      } }
-    ]);
-  }
-
   function modelMenu(anchor) {
     const items = MODELS.map((model) => ({
       label: 'Neptune AI / ' + model,
@@ -647,8 +847,7 @@
 
   async function selectModel(model) {
     state.model = MODELS.indexOf(model) >= 0 ? model : 'Standard';
-    els.modelLabel.textContent = 'Neptune AI / ' + state.model;
-    els.composerModel.textContent = 'Neptune AI / ' + state.model;
+    applyModelPresentation();
     if (els.settingsModel) els.settingsModel.value = state.model;
     if (!IS_OPERATOR && state.activeId) {
       try {
@@ -658,14 +857,6 @@
         updateConversation(data.conversation);
       } catch (error) { showToast(error.message); }
     }
-  }
-
-  function profileMenu(anchor) {
-    openMenu(anchor, [
-      { labelText: IS_OPERATOR ? 'Operator' : 'Your session' },
-      { label: 'Open profile', action: () => setPanel('profile') },
-      { label: 'Open settings', action: () => setPanel('settings') }
-    ]);
   }
 
   /* ---------- conversations ---------- */
@@ -708,6 +899,30 @@
     }
   }
 
+  function formatAverage(ms) {
+    if (ms === null || ms === undefined || !Number.isFinite(Number(ms))) return '—';
+    const seconds = Math.max(0, Math.round(Number(ms) / 1000));
+    return seconds + 's';
+  }
+
+  function renderStats(data) {
+    els.statPending.textContent = String(data && data.pending !== undefined ? data.pending : 0);
+    els.statUnclaimed.textContent = String(data && data.unclaimed !== undefined ? data.unclaimed : 0);
+    els.statAnsweredToday.textContent = String(data && data.answeredToday !== undefined ? data.answeredToday : 0);
+    els.statAvgReply.textContent = formatAverage(data && data.averageResponseMs);
+  }
+
+  async function loadStats() {
+    if (!IS_OPERATOR || !state.ready || !state.adminKey || state.statsLoading) return;
+    state.statsLoading = true;
+    try {
+      const data = await api('/api/admin/stats');
+      state.stats = data;
+      renderStats(data);
+    } catch (_) { /* stats are optional */ }
+    finally { state.statsLoading = false; }
+  }
+
   function visibleConversations() {
     const query = state.search.trim().toLowerCase();
     return state.conversations.filter((conv) => {
@@ -736,9 +951,22 @@
 
   function renderSidebar() {
     els.groups.replaceChildren();
+    els.operatorStats.hidden = !IS_OPERATOR;
     els.visitorFilterWrap.hidden = !IS_OPERATOR;
+    els.queueFilterWrap.hidden = !IS_OPERATOR;
+    els.queueFilter.value = state.queueFilter;
     if (IS_OPERATOR) renderVisitorFilter();
-    const list = visibleConversations().slice().sort((a, b) => timeValue(b.updatedAt) - timeValue(a.updatedAt));
+    const pendingQueue = IS_OPERATOR && state.queueFilter !== 'all';
+    const list = visibleConversations().filter((conv) => {
+      if (!IS_OPERATOR || state.queueFilter === 'all') return true;
+      const hasPending = Number(conv.pending || 0) > 0;
+      const claim = activeClaimFor(conv);
+      if (state.queueFilter === 'pending') return hasPending;
+      if (state.queueFilter === 'unclaimed') return hasPending && !claim;
+      return !!claim && isMineClaim(claim);
+    }).slice().sort((a, b) => pendingQueue
+      ? timeValue(a.updatedAt) - timeValue(b.updatedAt)
+      : timeValue(b.updatedAt) - timeValue(a.updatedAt));
     els.sidebarEmpty.hidden = list.length > 0;
     if (!list.length) {
       els.sidebarEmpty.textContent = state.search ? 'No chats match that search.' : 'No conversations yet.';
@@ -837,15 +1065,13 @@
         row.appendChild(chip);
       }
     }
-    if (!IS_OPERATOR) {
-      const menu = el('button', 'conv-menu');
-      menu.type = 'button';
-      menu.setAttribute('aria-label', 'Actions for ' + (conv.title || 'chat'));
-      menu.appendChild(icon('link'));
-      menu.querySelector('svg').innerHTML = '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>';
-      menu.addEventListener('click', (event) => { event.stopPropagation(); conversationMenu(conv, menu); });
-      row.appendChild(menu);
-    }
+    const menu = el('button', 'conv-menu');
+    menu.type = 'button';
+    menu.setAttribute('aria-label', 'Actions for ' + (conv.title || 'chat'));
+    menu.appendChild(icon('link'));
+    menu.querySelector('svg').innerHTML = '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>';
+    menu.addEventListener('click', (event) => { event.stopPropagation(); conversationMenu(conv, menu); });
+    row.appendChild(menu);
     return row;
   }
 
@@ -855,6 +1081,7 @@
       { label: conv.pinned ? 'Unpin' : 'Pin', action: () => patchConversation(conv, { pinned: !conv.pinned }) },
       { label: state.view === 'archived' ? 'Restore' : 'Archive', action: () => patchConversation(conv, { archived: state.view !== 'archived' }) },
       { label: 'Copy link', action: () => shareConversation(conv) },
+      { label: 'Export transcript', action: () => exportTranscript(conv || state.conversations.find((c) => String(c.id) === String(state.activeId))) },
       { label: 'Delete', danger: true, action: () => deleteConversation(conv, anchor) }
     ];
     if (IS_OPERATOR) items.push.apply(items, operatorMenuItems(anchor, conv));
@@ -869,7 +1096,7 @@
       });
       updateConversation(data.conversation);
       loadConversations();
-      if (patch.archived && String(state.activeId) === String(conv.id)) newChat();
+      if (patch.archived && String(state.activeId) === String(conv.id)) clearChatState();
       return true;
     } catch (error) { showToast(error.message); return false; }
   }
@@ -886,7 +1113,7 @@
         const owner = conv.userId || (IS_OPERATOR ? 'operator' : state.userId);
         try {
           await api('/api/conversations/' + encodeURIComponent(conv.id) + '?userId=' + encodeURIComponent(owner), { method: 'DELETE' });
-          if (String(state.activeId) === String(conv.id)) newChat();
+          if (String(state.activeId) === String(conv.id)) clearChatState();
           loadConversations();
           return true;
         } catch (error) {
@@ -895,6 +1122,68 @@
         }
       }
     });
+  }
+
+  function messagesPathFor(id) {
+    if (IS_OPERATOR) return '/api/admin/messages?conversationId=' + encodeURIComponent(id);
+    return '/api/conversations/' + encodeURIComponent(id) + '/messages?userId=' + encodeURIComponent(state.userId);
+  }
+
+  function slugify(value) {
+    return String(value || 'neptune').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'neptune';
+  }
+
+  function transcriptMarkdown(conv, list) {
+    const title = String(conv && conv.title ? conv.title : 'Neptune chat');
+    const lines = ['# ' + title, '', 'Exported from Neptune AI.', ''];
+    list.forEach((message) => {
+      const id = String(message.id || '');
+      if (message.pending === true || (String(state.activeId) === String(conv.id) && state.pendingVisual.has(id))) return;
+      const time = message.createdAt ? String(message.createdAt) : '';
+      if (message.kind === 'notice') {
+        lines.push('> ' + textOf(message).replace(/\n/g, '\n> '), '');
+        return;
+      }
+      const who = message.role === 'user'
+        ? (message.username || (conv && conv.username) || state.username || 'You')
+        : 'Neptune AI';
+      lines.push('## ' + who + (time ? ' · ' + time : ''), '');
+      const text = textOf(message).trim();
+      if (text) lines.push(text, '');
+      const images = Array.isArray(message.images) ? message.images.filter(safeImage) : [];
+      images.forEach(() => lines.push('[image]', ''));
+      lines.push('---', '');
+    });
+    return lines.join('\n').replace(/\n{3,}/g, '\n\n');
+  }
+
+  async function exportTranscript(conv) {
+    const target = conv || state.conversations.find((item) => String(item.id) === String(state.activeId));
+    if (!target || !target.id) { showToast('Open a chat first.'); return; }
+    const id = String(target.id);
+    let list = [];
+    try {
+      if (String(state.activeId) === id && state.conversations.some((item) => String(item.id) === id)) {
+        list = state.messages.slice();
+      } else {
+        const data = await api(messagesPathFor(id));
+        list = Array.isArray(data.messages) ? data.messages : [];
+      }
+      if (!list.length) { showToast('That chat has no messages to export.'); return; }
+      const markdown = transcriptMarkdown(target, sortMessages(list));
+      const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = el('a');
+      link.href = url;
+      link.download = 'neptune-' + slugify(target.title || target.username || id) + '.md';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+      showToast('Transcript downloaded.');
+    } catch (error) {
+      showToast(error.message || 'Could not export that chat.');
+    }
   }
 
   function beginRename(conv, anchor) {
@@ -916,7 +1205,16 @@
     });
   }
 
-  async function newChat() {
+  function newChat() {
+    if (IS_OPERATOR) {
+      showToast('Open a visitor chat first.');
+      return;
+    }
+    clearChatState();
+    els.draft.focus({ preventScroll: true });
+  }
+
+  function clearChatState() {
     if (IS_OPERATOR) releaseActiveClaim();
     cancelReveal();
     clearAllTimers();
@@ -929,23 +1227,24 @@
     state.knownIds.clear();
     state.pendingIds.clear();
     state.pendingVisual.clear();
+    state.imageGenerating.clear();
     state.newMessageIds.clear();
     state.animatedMessageIds.clear();
     state.thinkingSince.clear();
     state.replaceTarget = null;
+    state.thinkingCustom = false;
+    stopThinkingCycle();
     setThinkingText('', false);
+    chooseGreeting();
     renderMessages({ forceBottom: true });
     updateHeader();
     updateComposerMode();
     closeDrawer();
-    if (!IS_OPERATOR) els.draft.focus({ preventScroll: true });
   }
 
-  async function createConversation(title, owner) {
-    const payload = { title: title, model: state.model };
-    if (!owner) payload.userId = state.userId;
-    const path = owner ? '/api/admin/conversations' : '/api/conversations';
-    const data = await api(path, { method: 'POST', body: JSON.stringify(payload) });
+  async function createConversation(title) {
+    const payload = { title: title, userId: state.userId, model: state.model };
+    const data = await api('/api/conversations', { method: 'POST', body: JSON.stringify(payload) });
     updateConversation(data.conversation);
     await loadConversations();
     await selectConversation(String(data.conversation.id));
@@ -992,16 +1291,37 @@
     }));
   }
 
+  function chooseGreeting() {
+    if (IS_OPERATOR) {
+      state.greeting = {
+        title: 'Open a chat.',
+        subtitle: "Questions arrive here. Type an answer and it appears in the user's chat."
+      };
+    } else {
+      const name = state.username || 'there';
+      state.greeting = {
+        title: randomItem(GREETINGS).replace(/\{name\}/g, name),
+        subtitle: randomItem(HERO_SUBTITLES)
+      };
+    }
+    applyGreetingText();
+  }
+
+  function applyGreetingText() {
+    if (!state.greeting || state.activeId) return;
+    els.welcomeTitle.textContent = state.greeting.title;
+    els.welcomeSubtitle.textContent = state.greeting.subtitle;
+    els.heroTitle.textContent = state.greeting.title;
+    els.heroSubtitle.textContent = state.greeting.subtitle;
+  }
+
   function updateHeader() {
     const conv = state.conversations.find((item) => String(item.id) === String(state.activeId));
     els.title.textContent = conv ? String(conv.title || 'Chat') : 'New chat';
     els.subtitle.textContent = conv
       ? String(conv.username || state.username || 'You') + ' · ' + formatRelative(conv.updatedAt)
       : 'No messages yet.';
-    els.welcomeTitle.textContent = IS_OPERATOR ? (conv ? 'Questions and answers.' : 'Open a chat.') : 'Ask a question.';
-    els.welcomeSubtitle.textContent = IS_OPERATOR
-      ? "Questions arrive here. Type an answer and it appears in the user's chat."
-      : 'Neptune AI answers here. Replies can take a while.';
+    if (!conv) applyGreetingText();
     updateClaimUI();
   }
 
@@ -1016,16 +1336,24 @@
     setResponseStage(null);
     setPanel(null);
     state.activeId = String(id);
+    const modelConv = state.conversations.find((c) => String(c.id) === String(id));
+    if (modelConv && MODELS.indexOf(modelConv.model) >= 0 && state.model !== modelConv.model) {
+      state.model = modelConv.model;
+      applyModelPresentation();
+      if (els.settingsModel) els.settingsModel.value = state.model;
+    }
     state.awaitingMessages = true;
     state.messages = [];
     state.byId.clear();
     state.knownIds.clear();
     state.pendingIds.clear();
     state.pendingVisual.clear();
+    state.imageGenerating.clear();
     state.newMessageIds.clear();
     state.animatedMessageIds.clear();
     state.thinkingSince.clear();
     state.replaceTarget = null;
+    state.thinkingCustom = false;
     setThinkingText('', false);
     renderMessages({ forceBottom: true });
     updateHeader();
@@ -1091,8 +1419,8 @@
         if (message.role !== 'assistant' || message.pending || !textOf(message).trim()) return;
         const key = String(message.id);
         const previous = state.byId.get(key);
-        const wasPending = (previous && (previous.pending || state.pendingIds.has(key))) || state.pendingIds.has(key);
-        if (wasPending && !state.knownIds.has(key)) handleAnswer(message);
+        const wasPending = (previous && previous.pending === true) || state.pendingIds.has(key);
+        if (wasPending) handleAnswer(message);
       });
       adoptMessages(incoming);
       incoming.forEach((m) => state.knownIds.add(String(m.id)));
@@ -1110,21 +1438,41 @@
   function clearAllTimers() {
     state.timers.forEach((timer) => clearTimeout(timer));
     state.timers.clear();
+    stopThinkingCycle();
+    stopElapsedTimer();
   }
 
   function handleAnswer(message) {
     const key = String(message.id);
+    stopThinkingCycle();
     if (!IS_OPERATOR) setResponseStage('arriving');
     state.knownIds.add(key);
     state.pendingIds.delete(key);
     state.pendingVisual.add(key);
     announce('An answer arrived.');
     if (state.reveal) finishReveal();
-    const remaining = (state.thinkingSince.get(key) || 0) + MIN_THINKING_MS - Date.now();
+    const images = Array.isArray(message.images) ? message.images.filter(safeImage) : [];
     const start = () => {
       state.timers.delete(key);
-      if (String(state.activeId) === String(message.conversationId)) startReveal(message);
+      if (String(state.activeId) !== String(message.conversationId)) return;
+      if (!IS_OPERATOR && !reducedMotion() && images.length) {
+        state.pendingVisual.delete(key);
+        state.imageGenerating.add(key);
+        renderMessages();
+        const imageTimerKey = key + ':image';
+        state.timers.set(imageTimerKey, setTimeout(() => {
+          state.timers.delete(imageTimerKey);
+          if (String(state.activeId) !== String(message.conversationId)) return;
+          state.imageGenerating.delete(key);
+          renderMessages();
+          setResponseStage(visitorPendingReply() ? 'thinking' : 'done');
+          announce('Image ready.');
+        }, randomBetween(600, 1800)));
+        return;
+      }
+      startReveal(message);
     };
+    const remaining = (state.thinkingSince.get(key) || 0) + MIN_THINKING_MS - Date.now();
     if (remaining > 0) state.timers.set(key, setTimeout(start, remaining));
     else start();
   }
@@ -1140,7 +1488,11 @@
       return;
     }
     if (!IS_OPERATOR) setResponseStage('arriving');
-    state.reveal = { id: key, full: full, shown: 0, paused: false, timer: null };
+    const profile = MODEL_PROFILES[state.model] || MODEL_PROFILES.Standard;
+    state.reveal = {
+      id: key, full: full, shown: 0, timer: null,
+      profile: profile, steps: 0, nextPauseAt: profile.pauseEvery ? randomBetween(6, 10) : 0
+    };
     renderMessages();
     updateSendState();
     stepReveal();
@@ -1169,8 +1521,62 @@
   }
 
   function stageText(stage) {
-    if (stage === 'thinking') return state.thinkingText || RESPONSE_STAGES.thinking;
+    if (stage === 'thinking') {
+      if (state.thinkingCustom) return state.thinkingText;
+      return state.randomThinking || state.thinkingText || RESPONSE_STAGES.thinking;
+    }
     return RESPONSE_STAGES[stage] || '';
+  }
+
+  function stopThinkingCycle() {
+    if (state.thinkingCycleTimer) {
+      clearTimeout(state.thinkingCycleTimer);
+      state.thinkingCycleTimer = null;
+    }
+    state.randomThinking = '';
+  }
+
+  function startThinkingCycle() {
+    if (IS_OPERATOR || state.thinkingCustom || state.thinkingCycleTimer || !visitorPendingReply()) return;
+    state.randomThinking = randomItem(THINKING_LINES);
+    syncResponseStageUi();
+    scheduleThinkingCycle();
+  }
+
+  function scheduleThinkingCycle() {
+    if (state.thinkingCycleTimer) clearTimeout(state.thinkingCycleTimer);
+    state.thinkingCycleTimer = setTimeout(() => {
+      state.thinkingCycleTimer = null;
+      if (IS_OPERATOR || state.thinkingCustom || !visitorPendingReply()) {
+        stopThinkingCycle();
+        return;
+      }
+      state.randomThinking = randomItem(THINKING_LINES.filter((line) => line !== state.randomThinking));
+      syncResponseStageUi();
+      scheduleThinkingCycle();
+    }, randomBetween(2400, 3200));
+  }
+
+  function startElapsedTimer() {
+    if (state.elapsedTimer) return;
+    updateElapsedLabels();
+    state.elapsedTimer = setInterval(updateElapsedLabels, 1000);
+  }
+
+  function stopElapsedTimer() {
+    if (state.elapsedTimer) {
+      clearInterval(state.elapsedTimer);
+      state.elapsedTimer = null;
+    }
+  }
+
+  function updateElapsedLabels() {
+    const nodes = document.querySelectorAll('.thinking__elapsed');
+    nodes.forEach((node) => {
+      const since = Number(node.getAttribute('data-since')) || 0;
+      const seconds = since ? Math.max(0, Math.floor((Date.now() - since) / 1000)) : 0;
+      node.textContent = '· ' + seconds + 's';
+    });
   }
 
   function syncResponseStageUi() {
@@ -1188,11 +1594,14 @@
     if (!stage) {
       clearResponseStageTimers();
       state.responseStage = null;
+      stopThinkingCycle();
       updateComposerMode();
       return;
     }
     clearResponseStageTimers();
     state.responseStage = stage;
+    if (stage === 'thinking') startThinkingCycle();
+    else stopThinkingCycle();
     syncResponseStageUi();
     if (stage === 'received') {
       state.responseStageTimer = setTimeout(() => {
@@ -1213,21 +1622,33 @@
     if (state.reveal) { setResponseStage('arriving'); return; }
     if (visitorPendingReply()) {
       if (!state.responseStage || state.responseStage === 'done') setResponseStage('thinking');
-      else syncResponseStageUi();
+      else {
+        startThinkingCycle();
+        syncResponseStageUi();
+      }
       return;
     }
+    stopThinkingCycle();
     if (state.responseStage && state.responseStage !== 'done') setResponseStage(null);
   }
 
   function stepReveal() {
     const reveal = state.reveal;
-    if (!reveal || reveal.paused) return;
-    const chunk = Math.max(3, Math.ceil(reveal.full.length / 70));
+    if (!reveal) return;
+    const profile = reveal.profile || MODEL_PROFILES.Standard;
+    const baseChunk = Math.max(2, Math.ceil(reveal.full.length / profile.baseChunkRatio));
+    const chunk = Math.max(1, Math.round(baseChunk * (0.7 + Math.random() * 0.6)));
     reveal.shown = Math.min(reveal.full.length, reveal.shown + chunk);
+    reveal.steps += 1;
     updateRevealBody();
     if (state.stickToBottom) scrollToBottom();
     if (reveal.shown >= reveal.full.length) { finishReveal(); return; }
-    reveal.timer = setTimeout(stepReveal, 22);
+    let delay = Math.round(profile.baseInterval * (0.7 + Math.random() * 0.6));
+    if (profile.pauseEvery && reveal.steps >= reveal.nextPauseAt) {
+      delay += randomBetween(40, 110);
+      reveal.nextPauseAt = reveal.steps + randomBetween(6, 10);
+    }
+    reveal.timer = setTimeout(stepReveal, delay);
   }
 
   function updateRevealBody() {
@@ -1239,28 +1660,10 @@
     node.body.appendChild(el('span', 'caret'));
   }
 
-  function stopReveal() {
-    if (!state.reveal || state.reveal.paused) return;
-    state.reveal.paused = true;
-    if (state.reveal.timer) clearTimeout(state.reveal.timer);
-    els.pausedBar.hidden = false;
-    updateSendState();
-    announce('Answer paused.');
-  }
-
-  function resumeReveal() {
-    if (!state.reveal || !state.reveal.paused) return;
-    state.reveal.paused = false;
-    els.pausedBar.hidden = true;
-    updateSendState();
-    stepReveal();
-  }
-
   function finishReveal() {
     if (!state.reveal) return;
     if (state.reveal.timer) clearTimeout(state.reveal.timer);
     state.reveal = null;
-    els.pausedBar.hidden = true;
     renderMessages();
     updateSendState();
     if (!IS_OPERATOR) setResponseStage(visitorPendingReply() ? 'thinking' : 'done');
@@ -1271,7 +1674,6 @@
     if (!state.reveal) return;
     if (state.reveal.timer) clearTimeout(state.reveal.timer);
     state.reveal = null;
-    els.pausedBar.hidden = true;
   }
 
   /* ---------- message rendering ---------- */
@@ -1289,6 +1691,10 @@
     const fragment = document.createDocumentFragment();
     state.messages.forEach((message) => fragment.appendChild(messageNode(message)));
     els.messageList.replaceChildren(fragment);
+    const hasWaitingBubble = state.messages.some((m) => m.role === 'assistant'
+      && !state.reveal && (m.pending === true || state.pendingVisual.has(String(m.id)) || state.imageGenerating.has(String(m.id))));
+    if (hasWaitingBubble && !state.activePanel) startElapsedTimer();
+    else stopElapsedTimer();
     if (forceBottom) scrollToBottom();
     else els.transcript.scrollTop = previousScroll;
     updateScrollButton();
@@ -1309,7 +1715,6 @@
     const head = el('div', 'msg__head');
     const actions = el('div', 'msg__actions');
     let body;
-    let images;
 
     if (!isUser && message.kind === 'notice') {
       const entering = article.classList.contains('msg--enter');
@@ -1322,71 +1727,82 @@
       return article;
     }
 
+    const stack = el('div', 'msg__stack');
+
     if (isUser) {
-      head.appendChild(el('span', '', IS_OPERATOR ? (message.username || state.conversations.find((c) => String(c.id) === String(message.conversationId))?.username || 'Visitor') : (state.username || 'You')));
+      const conv = state.conversations.find((c) => String(c.id) === String(message.conversationId));
+      const name = IS_OPERATOR
+        ? (message.username || (conv && conv.username) || 'Visitor')
+        : (state.username || 'You');
+      head.appendChild(el('span', '', name));
       head.appendChild(el('time', '', formatTime(message.createdAt)));
-      article.appendChild(head);
+      stack.appendChild(head);
       body = el('div', 'msg__body', textOf(message));
-      images = imageStrip(message.images);
+      const images = imageStrip(message.images);
       if (images) {
         body.appendChild(images);
         body.style.whiteSpace = 'normal';
       }
-      article.appendChild(body);
+      stack.appendChild(body);
       if (!IS_OPERATOR) {
-        const edit = actionButton('Edit', ICONS.edit, () => beginEdit(message, body));
-        actions.appendChild(edit);
+        stack.appendChild(actions);
+        actions.appendChild(actionButton('Edit', ICONS.edit, () => beginEdit(message, body)));
       }
-    } else {
-      const mark = el('div', 'msg__mark');
-      mark.setAttribute('aria-hidden', 'true');
-      const markImage = el('img');
-      markImage.src = 'assets/neptune-mark.png';
-      markImage.alt = '';
-      mark.appendChild(markImage);
-      article.appendChild(mark);
-      const stack = el('div', 'msg__stack');
-      head.appendChild(el('span', '', IS_OPERATOR ? 'You' : 'Neptune AI'));
-      head.appendChild(el('time', '', formatTime(message.answeredAt || message.createdAt)));
-      stack.appendChild(head);
-      const pending = message.pending === true || state.pendingVisual.has(id);
-      if (message.kind === 'ai-gen') head.appendChild(el('span', 'msg__kind', 'AI Gen'));
-      if (pending && !state.reveal) {
-        const thinking = el('div', 'thinking');
-        const dots = el('span', 'thinking__dots');
-        dots.setAttribute('aria-hidden', 'true');
-        for (let i = 0; i < 3; i += 1) dots.appendChild(el('i'));
-        thinking.appendChild(dots);
-        const stage = (!IS_OPERATOR && state.responseStage) ? state.responseStage : 'thinking';
-        thinking.appendChild(el('span', 'thinking__text', stageText(stage === 'arriving' ? 'thinking' : stage)));
-        stack.appendChild(thinking);
-      } else {
-        body = el('div', 'msg__body');
-        const full = textOf(message);
-        const partial = state.reveal && state.reveal.id === id ? full.slice(0, state.reveal.shown) : full;
-        window.NeptuneMarkdown.renderInto(body, partial);
-        if (state.reveal && state.reveal.id === id && !state.reveal.paused) body.appendChild(el('span', 'caret'));
-        stack.appendChild(body);
-        images = imageStrip(message.images);
-        if (images) body.appendChild(images);
-        if (full.trim()) {
-          actions.appendChild(actionButton('Copy', ICONS.copy, () => {
-            copyToClipboard(full).then((ok) => showToast(ok ? 'Response copied.' : 'Copy failed.'));
-          }));
-          if (!IS_OPERATOR) {
-            actions.appendChild(actionButton('Regenerate', ICONS.retry, () => regenerate(message)));
-            actions.appendChild(feedbackButton(message, 'up'));
-            actions.appendChild(feedbackButton(message, 'down'));
-          }
-        }
-      }
-      stack.appendChild(actions);
       article.appendChild(stack);
+      article.appendChild(avatarNode(name, 'msg__avatar', !IS_OPERATOR));
       state.msgNodes.set(id, { body: body, article: article });
       return article;
     }
 
-    article.appendChild(actions);
+    const mark = el('div', 'msg__mark');
+    mark.setAttribute('aria-hidden', 'true');
+    const markImage = el('img');
+    markImage.src = 'assets/neptune-mark.png';
+    markImage.alt = '';
+    mark.appendChild(markImage);
+    article.appendChild(mark);
+    head.appendChild(el('span', '', 'Neptune AI'));
+    head.appendChild(el('time', '', formatTime(message.answeredAt || message.createdAt)));
+    stack.appendChild(head);
+    const generating = state.imageGenerating.has(id);
+    const pending = generating || message.pending === true || state.pendingVisual.has(id);
+    if (message.kind === 'ai-gen') head.appendChild(el('span', 'msg__kind', 'AI Gen'));
+    if (pending && !state.reveal) {
+      const thinking = el('div', 'thinking');
+      const dots = el('span', 'thinking__dots');
+      dots.setAttribute('aria-hidden', 'true');
+      for (let i = 0; i < 3; i += 1) dots.appendChild(el('i'));
+      thinking.appendChild(dots);
+      thinking.appendChild(el('span', 'thinking__caret'));
+      const stage = generating ? null : ((!IS_OPERATOR && state.responseStage) ? state.responseStage : 'thinking');
+      thinking.appendChild(el('span', 'thinking__text', generating
+        ? GENERATING_IMAGE : stageText(stage === 'arriving' ? 'thinking' : stage)));
+      const elapsed = el('span', 'thinking__elapsed', '· 0s');
+      elapsed.setAttribute('data-since', String(timeValue(message.createdAt)));
+      thinking.appendChild(elapsed);
+      stack.appendChild(thinking);
+    } else {
+      body = el('div', 'msg__body');
+      const full = textOf(message);
+      const partial = state.reveal && state.reveal.id === id ? full.slice(0, state.reveal.shown) : full;
+      window.NeptuneMarkdown.renderInto(body, partial);
+      if (state.reveal && state.reveal.id === id) body.appendChild(el('span', 'caret'));
+      stack.appendChild(body);
+      const images = imageStrip(message.images);
+      if (images) body.appendChild(images);
+      if (full.trim()) {
+        actions.appendChild(actionButton('Copy', ICONS.copy, () => {
+          copyToClipboard(full).then((ok) => showToast(ok ? 'Response copied.' : 'Copy failed.'));
+        }));
+        if (!IS_OPERATOR) {
+          actions.appendChild(actionButton('Regenerate', ICONS.retry, () => regenerate(message)));
+          actions.appendChild(feedbackButton(message, 'up'));
+          actions.appendChild(feedbackButton(message, 'down'));
+        }
+      }
+    }
+    stack.appendChild(actions);
+    article.appendChild(stack);
     state.msgNodes.set(id, { body: body, article: article });
     return article;
   }
@@ -1495,12 +1911,12 @@
   function updateSendState() {
     const hasContent = !!els.draft.value.trim() || state.attachments.length > 0;
     const blocked = IS_OPERATOR && state.activeClaimOther;
-    if (state.reveal && !state.reveal.paused) {
+    if (state.reveal) {
       els.sendButton.type = 'button';
-      els.sendButton.disabled = false;
-      els.sendLabel.textContent = 'Stop';
-      els.sendIcon.innerHTML = '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="8" height="8"/></svg>';
-      els.sendButton.setAttribute('aria-label', 'Stop revealing answer');
+      els.sendButton.disabled = true;
+      els.sendLabel.textContent = 'Receiving';
+      els.sendIcon.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg>';
+      els.sendButton.setAttribute('aria-label', 'Wait for the answer to finish appearing');
       return;
     }
     els.sendButton.type = 'submit';
@@ -1532,7 +1948,7 @@
       return;
     }
     const pending = state.messages.some((m) => m.role === 'assistant' && m.pending === true);
-    els.composerMode.textContent = pending ? state.thinkingText : 'Ask a question';
+    els.composerMode.textContent = pending ? stageText('thinking') : 'Ask a question';
   }
 
   function resizeDraft() {
@@ -1574,51 +1990,54 @@
     els.attachments.hidden = state.attachments.length === 0;
   }
 
+  function tintedMark(mark, size, color) {
+    const tile = document.createElement('canvas');
+    tile.width = size;
+    tile.height = size;
+    const tileCtx = tile.getContext('2d');
+    if (!tileCtx) return null;
+    tileCtx.drawImage(mark, 0, 0, size, size);
+    tileCtx.globalCompositeOperation = 'source-in';
+    tileCtx.fillStyle = color;
+    tileCtx.fillRect(0, 0, size, size);
+    return tile;
+  }
+
   function watermarkImage(src) {
     return new Promise((resolve, reject) => {
-      const image = new Image();
-      image.onload = () => {
-        try {
-          const canvas = document.createElement('canvas');
-          canvas.width = image.naturalWidth || image.width;
-          canvas.height = image.naturalHeight || image.height;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) { reject(new Error('Could not prepare that image.')); return; }
-          ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-          const base = Math.max(14, Math.round(Math.min(canvas.width, canvas.height) * 0.045));
-          const pad = Math.max(10, Math.round(base * 0.7));
-          const small = Math.max(11, Math.round(base * 0.72));
-          const big = Math.max(14, Math.round(base * 1.15));
-          const line1 = 'NEPTUNE AI';
-          const line2 = 'AI GEN';
-          ctx.font = '600 ' + small + 'px "Segoe UI", Arial, sans-serif';
-          const w1 = ctx.measureText(line1).width;
-          ctx.font = '700 ' + big + 'px "Segoe UI", Arial, sans-serif';
-          const w2 = ctx.measureText(line2).width;
-          const boxW = Math.ceil(Math.max(w1, w2) + pad * 2);
-          const boxH = Math.ceil(small + big + pad * 2.1);
-          const x = Math.max(0, canvas.width - boxW - pad);
-          const y = Math.max(0, canvas.height - boxH - pad);
-          ctx.fillStyle = 'rgba(250, 250, 249, 0.92)';
-          ctx.fillRect(x, y, boxW, boxH);
-          ctx.strokeStyle = '#5B6B66';
-          ctx.lineWidth = Math.max(1, Math.round(base * 0.08));
-          ctx.strokeRect(x + ctx.lineWidth / 2, y + ctx.lineWidth / 2, boxW - ctx.lineWidth, boxH - ctx.lineWidth);
-          ctx.fillStyle = '#202020';
-          ctx.textBaseline = 'top';
-          ctx.font = '600 ' + small + 'px "Segoe UI", Arial, sans-serif';
-          ctx.fillText(line1, x + pad, y + pad * 0.55);
-          ctx.font = '700 ' + big + 'px "Segoe UI", Arial, sans-serif';
-          ctx.fillText(line2, x + pad, y + pad * 0.65 + small);
-          const out = canvas.toDataURL('image/png');
-          if (!safeImage(out)) { reject(new Error('Could not prepare that image.')); return; }
-          resolve(out);
-        } catch (_) {
-          reject(new Error('Could not prepare that image.'));
-        }
+      const fail = () => reject(new Error('Could not prepare that image.'));
+      const mark = new Image();
+      mark.onerror = fail;
+      mark.onload = () => {
+        const image = new Image();
+        image.onerror = fail;
+        image.onload = () => {
+          try {
+            const canvas = document.createElement('canvas');
+            canvas.width = image.naturalWidth || image.width;
+            canvas.height = image.naturalHeight || image.height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx || !canvas.width || !canvas.height) { fail(); return; }
+            ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+            const smaller = Math.min(canvas.width, canvas.height);
+            const size = Math.max(28, Math.min(96, Math.round(smaller * 0.15)));
+            const pad = Math.max(6, Math.round(size * 0.18));
+            const outline = tintedMark(mark, size, '#1A1A1A');
+            const white = tintedMark(mark, size, '#FFFFFF');
+            if (!outline || !white) { fail(); return; }
+            const x = Math.max(0, canvas.width - size - pad);
+            const y = Math.max(0, canvas.height - size - pad);
+            // Two draws only: dark offset silhouette, then white silhouette. No box or shadow.
+            ctx.drawImage(outline, x + 1, y + 1, size, size);
+            ctx.drawImage(white, x, y, size, size);
+            const out = canvas.toDataURL('image/png');
+            if (!safeImage(out) || out.length > Math.ceil(MAX_IMAGE_BYTES / 3) * 4 + 64) { fail(); return; }
+            resolve(out);
+          } catch (_) { fail(); }
+        };
+        image.src = src;
       };
-      image.onerror = () => reject(new Error('Could not prepare that image.'));
-      image.src = src;
+      mark.src = 'assets/neptune-mark.png';
     });
   }
 
@@ -1662,29 +2081,31 @@
 
   async function ensureConversation(text) {
     if (state.activeId) return;
+    if (IS_OPERATOR) throw new Error('Open a visitor chat first.');
     const title = (text || 'Image message').trim().slice(0, 60) || 'Image message';
-    if (IS_OPERATOR) {
-      const data = await api('/api/admin/conversations', { method: 'POST', body: JSON.stringify({ title: title, model: state.model }) });
-      updateConversation(data.conversation);
-      await loadConversations();
-      await selectConversation(String(data.conversation.id));
-    } else {
-      await createConversation(title, false);
-    }
+    await createConversation(title);
   }
 
   async function sendMessage() {
     if (state.sending || !state.userId && !IS_OPERATOR) return;
+    if (IS_OPERATOR && !state.activeId) { showToast('Open a visitor chat first.'); return; }
     if (IS_OPERATOR && state.activeClaimOther) return;
     if (visitorHasPendingReply()) {
       setError(els.composerError, 'Wait for the current reply before sending another message.');
       updateSendState();
       return;
     }
+    if (state.reveal) {
+      showToast('Wait for the answer to finish appearing.');
+      return;
+    }
     const text = els.draft.value.trim();
     const images = state.attachments.map((attachment) => attachment.src);
+    if (IS_OPERATOR) {
+      const generated = state.attachments.filter((attachment) => attachment.aiGen && safeImage(attachment.src)).pop();
+      if (generated) state.lastAiGenImage = generated.src;
+    }
     if (!text && !images.length) return;
-    if (state.reveal) finishReveal();
     state.sending = true;
     setError(els.composerError, '');
     updateSendState();
@@ -1765,6 +2186,8 @@
       markNewMessage(data.message);
     }
     renderMessages({ forceBottom: true });
+    loadConversations();
+    loadStats();
     announce('Message posted.');
   }
 
@@ -1773,14 +2196,26 @@
       const last = state.messages.slice().reverse().find((m) => m.role === 'assistant' && !m.pending && textOf(m).trim());
       const current = state.conversations.find((item) => String(item.id) === String(state.activeId)) || { id: state.activeId, title: 'Chat' };
       const items = [
-        { label: 'New operator chat', action: () => createConversation('Operator chat', true) },
         { label: 'Copy link', action: shareConversation },
         { label: 'Copy conversation ID', action: () => {
           if (!state.activeId) { showToast('Open a chat first.'); return; }
           copyToClipboard(state.activeId).then((ok) => showToast(ok ? 'ID copied.' : 'Copy failed.'));
         } },
-        { label: 'Rename chat…', action: () => beginRename(current, anchor) }
+        { label: 'Rename chat…', action: () => beginRename(current, anchor) },
+        { label: 'Export transcript', action: () => exportTranscript(current) }
       ];
+      if (!state.quickReplies.length) {
+        items.push({ label: 'Quick replies…', action: () => setPanel('settings') });
+      } else {
+        items.push({ labelText: 'Quick replies' });
+        state.quickReplies.forEach((reply) => {
+          items.push({ label: reply.length > 44 ? reply.slice(0, 43) + '…' : reply, action: () => insertQuickReply(reply) });
+        });
+        items.push({ label: 'Save current draft as quick reply…', disabled: !els.draft.value.trim(), action: () => saveDraftAsQuickReply(anchor) });
+      }
+      if (state.lastAiGenImage && safeImage(state.lastAiGenImage)) {
+        items.push({ label: 'Reuse last AI Gen image', action: () => reuseLastAiGenImage() });
+      }
       if (last) items.splice(1, 0, { label: 'Replace last answer', action: () => {
         releaseActiveClaim();
         state.replaceTarget = String(last.id);
@@ -1799,9 +2234,6 @@
           items.push({ label: 'Take over reply…', action: () => takeoverClaimModal(anchor, effectiveClaim) });
         }
       }
-      items.push({ labelText: 'Notifications' });
-      items.push({ label: 'Enable notifications…', action: () => notificationModal(anchor) });
-      items.push({ label: 'Notification sounds', selected: state.notifySounds, action: toggleNotificationSounds });
       if (state.adminIdentity && state.adminIdentity.role === 'main') {
         items.push({ labelText: 'Accounts' });
         items.push({ label: 'Operator accounts…', action: () => operatorsModal(anchor) });
@@ -1815,6 +2247,57 @@
     }
     const conv = state.conversations.find((item) => String(item.id) === String(state.activeId)) || { id: state.activeId, title: 'Chat' };
     conversationMenu(conv, anchor);
+  }
+
+  function insertQuickReply(reply) {
+    if (typeof reply !== 'string' || !reply) return;
+    const input = els.draft;
+    const start = typeof input.selectionStart === 'number' ? input.selectionStart : input.value.length;
+    const end = typeof input.selectionEnd === 'number' ? input.selectionEnd : start;
+    input.value = input.value.slice(0, start) + reply + input.value.slice(end);
+    const cursor = start + reply.length;
+    input.focus({ preventScroll: true });
+    if (typeof input.setSelectionRange === 'function') input.setSelectionRange(cursor, cursor);
+    resizeDraft();
+    updateSendState();
+    showToast('Quick reply added.');
+  }
+
+  function saveDraftAsQuickReply(trigger) {
+    const draft = els.draft.value.trim();
+    if (!draft) { showToast('Write a reply first.'); return; }
+    openModal({
+      title: 'Save quick reply',
+      helper: 'Saved replies stay on this device. Up to 20 replies of 500 characters each.',
+      multiline: true,
+      value: draft,
+      maxLength: 500,
+      primaryLabel: 'Save reply',
+      trigger: trigger,
+      primary: (value) => {
+        const text = value.trim();
+        if (!text) { setError(els.modalError, 'Enter a reply.'); return false; }
+        if (text.length > 500) { setError(els.modalError, 'Use 500 characters or fewer.'); return false; }
+        const list = state.quickReplies.filter((item) => item !== text);
+        if (list.length >= 20) { setError(els.modalError, 'You can save up to 20 replies.'); return false; }
+        list.push(text);
+        persistQuickReplies(list);
+        renderSettings();
+        showToast('Quick reply saved.');
+        return true;
+      }
+    });
+  }
+
+  function reuseLastAiGenImage() {
+    if (!state.lastAiGenImage || !safeImage(state.lastAiGenImage)) {
+      showToast('No image to reuse yet.');
+      return;
+    }
+    state.attachments.push({ name: 'reused-ai-gen.png', src: state.lastAiGenImage, aiGen: true });
+    renderPreviews();
+    updateSendState();
+    showToast('Image added to this reply.');
   }
 
   function operatorTokenField(name, token) {
@@ -1934,13 +2417,11 @@
     const open = conv || state.conversations.find((item) => String(item.id) === String(state.activeId));
     return [
       { labelText: 'Chat controls' },
-      { label: 'Set thinking message…', action: () => setThinkingMessage(anchor) },
-      { label: 'Send notice…', action: () => noticeModal(anchor) },
       { label: 'Ban visitor…', action: () => banVisitor(false, open, anchor) },
       { label: 'Unban visitor…', action: () => banVisitor(true, open, anchor) },
       { label: 'Banned names…', action: () => bannedNamesModal(anchor) },
       { labelText: 'Configuration' },
-      { label: 'Settings…', action: () => settingsModal(anchor) }
+      { label: 'Notice settings…', action: () => settingsModal(anchor) }
     ];
   }
 
@@ -1966,15 +2447,32 @@
   function setThinkingMessage(trigger) {
     if (!state.activeId) { showToast('Open a chat first.'); return; }
     const conversationId = state.activeId;
-    const current = state.thinkingText === DEFAULT_THINKING ? '' : state.thinkingText;
+    const current = state.thinkingCustom ? state.thinkingText : '';
     openModal({
       title: 'Thinking message',
-      helper: 'Shown while Neptune AI is thinking. Leave it empty to reset (up to 140 characters).',
+      helper: 'Shown on this visitor’s pending reply. Leave it empty to use the rotating default lines (up to 140 characters).',
+      multiline: true,
+      thinkingPresets: true,
       value: current,
       placeholder: 'Thinking message',
       maxLength: 140,
       primaryLabel: 'Update',
       trigger: trigger,
+      extra: (container) => {
+        container.appendChild(el('p', 'field-label', 'Quick choices'));
+        const presets = el('div', 'thinking-presets');
+        THINKING_PRESETS.forEach((preset) => {
+          const chip = el('button', 'thinking-preset', preset);
+          chip.type = 'button';
+          chip.addEventListener('click', () => {
+            els.modalTextarea.value = preset;
+            setError(els.modalError, '');
+            els.modalTextarea.focus({ preventScroll: true });
+          });
+          presets.appendChild(chip);
+        });
+        container.appendChild(presets);
+      },
       primary: async (value) => {
         const text = value.trim();
         if (text.length > 140) { setError(els.modalError, 'Use 140 characters or fewer.'); return false; }
@@ -1983,7 +2481,11 @@
             method: 'POST', body: JSON.stringify({ conversationId: conversationId, text: text })
           });
           if (String(state.activeId) !== String(conversationId)) return true;
-          setThinkingText(data.thinkingText, true);
+          const raw = data && typeof data.thinkingText === 'string' ? data.thinkingText : text;
+          state.thinkingCustom = !!(raw && raw.trim());
+          stopThinkingCycle();
+          setThinkingText(String(raw).trim(), true);
+          if (!state.thinkingCustom) startThinkingCycle();
           showToast(text ? 'Thinking message updated.' : 'Thinking message reset.');
           refreshMessages();
           return true;
@@ -2328,7 +2830,6 @@
       els.claimNote.hidden = true;
       if (els.claimNext) els.claimNext.hidden = true;
       if (els.topbarClaimNext) els.topbarClaimNext.hidden = true;
-      if (els.quickClaimNext) els.quickClaimNext.hidden = true;
       updateSendState();
       return;
     }
@@ -2346,8 +2847,7 @@
       ? claimLabel(claim) + '. Wait for them to finish.'
       : '';
     const showClaimNext = !!(state.ready && state.adminKey);
-    [els.claimNext, els.topbarClaimNext, els.quickClaimNext].forEach((btn) => {
-      if (!btn) return;
+    [els.claimNext, els.topbarClaimNext].forEach((btn) => {
       btn.hidden = !showClaimNext;
       btn.disabled = state.claimBusy;
     });
@@ -2599,16 +3099,6 @@
     });
   }
 
-  function toggleNotificationSounds() {
-    state.notifySounds = !state.notifySounds;
-    storageSet(NOTIFY_SOUNDS_KEY, state.notifySounds ? '1' : '0');
-    if (state.notifySounds) playNotificationBlip();
-    else if (state.audioCtx && state.audioCtx.suspend) {
-      try { state.audioCtx.suspend(); } catch (_) { /* audio is optional */ }
-    }
-    showToast(state.notifySounds ? 'Notification sounds on.' : 'Notification sounds off.');
-  }
-
   function playNotificationBlip() {
     if (!state.notifySounds) return;
     try {
@@ -2660,6 +3150,7 @@
       if (error.status === 401) forgetAdminKey();
     } finally {
       state.pendingPolling = false;
+      loadStats();
     }
   }
 
@@ -2725,7 +3216,7 @@
     state.userId = null;
     state.username = '';
     state.ready = false;
-    newChat();
+    clearChatState();
     state.conversations = [];
     renderSidebar();
     els.appShell.hidden = true;
@@ -2769,7 +3260,7 @@
     state.ready = false;
     state.messages = [];
     els.operatorBadge.textContent = 'OPERATOR';
-    newChat();
+    clearChatState();
     els.appShell.hidden = true;
     els.adminGate.hidden = false;
     setError(els.adminError, '');
@@ -2828,18 +3319,21 @@
     els.profileSub.textContent = IS_OPERATOR ? roleLabel(state.adminIdentity && state.adminIdentity.role) : 'Local session';
     els.operatorBadge.textContent = identityName();
     els.operatorBadge.hidden = !IS_OPERATOR;
-    els.newOperatorChat.hidden = !IS_OPERATOR;
+    els.newChat.hidden = IS_OPERATOR;
+    els.operatorStats.hidden = !IS_OPERATOR;
     els.claimNext.hidden = !IS_OPERATOR;
-    if (els.topbarClaimNext) els.topbarClaimNext.hidden = !IS_OPERATOR;
-    if (els.quickClaimNext) els.quickClaimNext.hidden = !IS_OPERATOR;
-    if (els.topbarNotifications) els.topbarNotifications.hidden = !IS_OPERATOR;
-    if (els.quickNotifications) els.quickNotifications.hidden = !IS_OPERATOR;
+    els.topbarThinking.hidden = !IS_OPERATOR;
+    els.topbarNotice.hidden = !IS_OPERATOR;
+    els.topbarClaimNext.hidden = !IS_OPERATOR;
     els.noticeText.textContent = IS_OPERATOR
       ? "Questions arrive here. Type an answer and it appears in the user's chat. Neptune AI runs on limited infrastructure, so replies take a while."
       : DEFAULT_NOTICE;
     state.ready = true;
+    chooseGreeting();
     applyDisplayPrefs();
+    applyModelPresentation();
     syncViewControls();
+    refreshLocalAvatars();
     renderProfile();
     renderSettings();
     resizeDraft();
@@ -2847,6 +3341,7 @@
     connectEventStream();
     loadConversations();
     loadPublicNotice();
+    loadStats();
   }
 
   async function loadPublicNotice() {
@@ -2902,32 +3397,32 @@
       state.visitorFilter = els.visitorFilter.value || 'all';
       renderSidebar();
     });
+    els.queueFilter.addEventListener('change', () => {
+      state.queueFilter = els.queueFilter.value || 'all';
+      storageSet(QUEUE_FILTER_KEY, state.queueFilter);
+      renderSidebar();
+    });
     els.newChat.addEventListener('click', newChat);
-    els.newOperatorChat.addEventListener('click', () => createConversation('Operator chat', true));
     els.claimNext.addEventListener('click', claimNextPending);
     els.archiveToggle.addEventListener('click', () => setView(state.view === 'active' ? 'archived' : 'active'));
-    els.themeButton.addEventListener('click', () => themeMenu(els.themeButton));
     els.settingsButton.addEventListener('click', () => setPanel('settings'));
     els.profileButton.addEventListener('click', () => setPanel('profile'));
-    els.topbarSearch.addEventListener('click', openSearch);
-    els.topbarArchive.addEventListener('click', () => setView(state.view === 'active' ? 'archived' : 'active'));
+    els.topbarThinking.addEventListener('click', () => setThinkingMessage(els.topbarThinking));
+    els.topbarNotice.addEventListener('click', () => noticeModal(els.topbarNotice));
     els.topbarClaimNext.addEventListener('click', claimNextPending);
-    els.topbarNotifications.addEventListener('click', () => notificationModal(els.topbarNotifications));
-    els.topbarTheme.addEventListener('click', () => themeMenu(els.topbarTheme));
-    els.topbarSettings.addEventListener('click', () => setPanel('settings'));
-    els.topbarProfile.addEventListener('click', () => setPanel('profile'));
-    els.quickSearch.addEventListener('click', openSearch);
-    els.quickArchive.addEventListener('click', () => setView(state.view === 'active' ? 'archived' : 'active'));
-    els.quickClaimNext.addEventListener('click', claimNextPending);
-    els.quickNotifications.addEventListener('click', () => notificationModal(els.quickNotifications));
-    els.quickTheme.addEventListener('click', () => themeMenu(els.quickTheme));
-    els.quickSettings.addEventListener('click', () => setPanel('settings'));
-    els.quickProfile.addEventListener('click', () => setPanel('profile'));
     els.profileClose.addEventListener('click', () => setPanel(null));
     els.settingsClose.addEventListener('click', () => setPanel(null));
     els.profileOpenSettings.addEventListener('click', () => setPanel('settings'));
     els.profileUseOtherName.addEventListener('click', resetVisitor);
     els.profileSignOut.addEventListener('click', forgetAdminKey);
+    els.profileClearDevice.addEventListener('click', () => clearDevice(els.profileClearDevice));
+    els.profileChangePhoto.addEventListener('click', () => els.profilePhotoInput.click());
+    els.profilePhotoInput.addEventListener('change', () => {
+      const file = els.profilePhotoInput.files && els.profilePhotoInput.files[0];
+      els.profilePhotoInput.value = '';
+      if (file) changeAvatar(file);
+    });
+    els.profileRemovePhoto.addEventListener('click', () => removeAvatar());
     els.settingsTheme.addEventListener('change', () => { state.theme = els.settingsTheme.value; storageSet(THEME_KEY, state.theme); applyTheme(); renderProfile(); });
     els.settingsTextSize.addEventListener('change', () => setTextSize(els.settingsTextSize.value));
     els.settingsDensity.addEventListener('change', () => setDensity(els.settingsDensity.value));
@@ -2941,21 +3436,26 @@
     });
     els.settingsOperatorAccounts.addEventListener('click', () => operatorsModal(els.settingsOperatorAccounts));
     els.settingsSessionAction.addEventListener('click', () => { if (IS_OPERATOR) forgetAdminKey(); else resetVisitor(); });
+    els.settingsClearDevice.addEventListener('click', () => clearDevice(els.settingsClearDevice));
+    els.settingsQuickRepliesSave.addEventListener('click', () => {
+      const lines = String(els.settingsQuickReplies.value || '').split('\n').map((item) => item.trim()).filter(Boolean);
+      const invalid = lines.find((item) => item.length > 500);
+      if (invalid) { showToast('Each quick reply must be 500 characters or fewer.'); return; }
+      if (lines.length > 20) { showToast('You can save up to 20 quick replies.'); return; }
+      persistQuickReplies(lines);
+      renderSettings();
+      showToast('Quick replies saved.');
+    });
     els.modelButton.addEventListener('click', () => modelMenu(els.modelButton));
     els.shareButton.addEventListener('click', () => shareConversation());
     els.moreButton.addEventListener('click', () => moreMenu(els.moreButton));
     els.toast.addEventListener('click', () => { if (state.toastAction) state.toastAction(); });
 
     els.composerForm.addEventListener('submit', (event) => { event.preventDefault(); sendMessage(); });
-    els.sendButton.addEventListener('click', () => {
-      if (state.reveal && !state.reveal.paused) stopReveal();
-    });
-    els.pausedResume.addEventListener('click', resumeReveal);
     els.draft.addEventListener('input', () => { resizeDraft(); updateSendState(); });
     els.draft.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
-        if (state.reveal && !state.reveal.paused) finishReveal();
         sendMessage();
       }
     });
@@ -3066,9 +3566,10 @@
   bindEvents();
   document.body.classList.toggle('is-operator', IS_OPERATOR);
   applyTheme();
+  applyDisplayPrefs();
   setCollapsed(storageGet(COLLAPSED_KEY) === '1' && window.innerWidth > 720);
-  els.modelLabel.textContent = 'Neptune AI / ' + state.model;
-  els.composerModel.textContent = 'Neptune AI / ' + state.model;
+  applyModelPresentation();
+  chooseGreeting();
   renderSuggestions();
   updateHeader();
   updateSendState();

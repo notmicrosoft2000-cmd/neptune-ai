@@ -1,6 +1,6 @@
 # Neptune AI frontend
 
-All browser behavior lives in one file: `public/assets/app.js`, a strict-mode IIFE with no exports and no build step. `public/index.html` is the same page for visitors (`/`) and operators (`/admin`); mode is decided by the URL path. This document maps the client state and flows. For the server and API, read [ARCHITECTURE.md](ARCHITECTURE.md).
+All browser behavior lives in `public/assets/app.js`, a strict-mode IIFE with no exports and no build step. `public/index.html` is the same page for visitors (`/`) and operators (`/admin`); mode is decided by the URL path. This document maps the client state and flows. For the server and API, read [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Load order and global contract
 
@@ -11,7 +11,7 @@ public/assets/markdown.js  →  window.NeptuneMarkdown.renderInto(container, sou
 public/assets/app.js       →  consumes that global at render time
 ```
 
-`app.js` otherwise depends only on browser globals: `localStorage`, `fetch`, `Notification`, `AudioContext`/`webkitAudioContext`, `requestAnimationFrame`, and `matchMedia`. There are no npm packages, no framework, and no bundler.
+`app.js` otherwise depends only on browser globals: `localStorage`, `fetch`, `Notification`, `AudioContext`/`webkitAudioContext`, `requestAnimationFrame`, `matchMedia`, `FileReader`, `Image`, `Blob`, and `URL.createObjectURL`. There are no npm packages, no framework, and no bundler.
 
 Mode detection is a single constant:
 
@@ -19,104 +19,120 @@ Mode detection is a single constant:
 const IS_OPERATOR = window.location.pathname === '/admin';
 ```
 
-Everything keys off that, not off the signed-in identity. The body class `is-operator` is set once at bootstrap (`:2494`).
+The body class `is-operator` is set once at bootstrap. CSS uses it for operator-only controls. Operator identity and claim identity never appear in visitor-visible message surfaces.
 
-## Constants (`:4-42`)
+## Constants
 
 | Constant | Value | Purpose |
 |---|---|---|
 | `IS_OPERATOR` | `pathname === '/admin'` | Operator/visitor mode |
 | `USER_ID_KEY`, `USERNAME_KEY` | `neptune.userId`, `neptune.username` | Visitor identity in localStorage |
-| `THEME_KEY` | `neptune.theme` | `light` / `dark` / `system` |
+| `THEME_KEY` | `neptune.theme` | `light` / `dark` / `system`; only the Settings select writes it |
 | `ADMIN_KEY` | `neptune.adminKey` | Operator token in localStorage |
 | `COLLAPSED_KEY` | `neptune.sidebarCollapsed` | Sidebar state, only applied above 720 px |
-| `NOTIFY_SOUNDS_KEY` | `neptune.notifySounds` | `'1'` / `'0'` |
+| `NOTIFY_SOUNDS_KEY` | `neptune.notifySounds` | `'1'` / `'0'`; all users |
 | `TEXT_SIZE_KEY` | `neptune.textSize` | `normal` / `large` |
 | `DENSITY_KEY` | `neptune.density` | `comfortable` / `compact` |
+| `AVATAR_KEY` | `neptune.avatar` | Local profile photo as a data URL |
+| `QUICK_REPLIES_KEY` | `neptune.quickReplies` | Operator replies, JSON array, max 20 of 500 characters |
+| `QUEUE_FILTER_KEY` | `neptune.queueFilter` | `all` / `pending` / `unclaimed` / `mine` |
 | `CLAIM_HEARTBEAT_MS` | `15000` | Claim refresh interval |
 | `POLL_MS` | `2000` | Main refresh interval |
-| `MODELS` | `Standard`, `Concise`, `Detailed` | Model picker labels |
-| `DEFAULT_THINKING` | `Neptune AI is thinking.` | Thinking placeholder |
+| `MODELS` | `Standard`, `Concise`, `Detailed` | Model picker labels and reveal profiles |
+| `GENERATING_IMAGE` | `Preparing image…` | Pending label for operator image replies |
+| `GREETINGS` | 8 lines | Random new-chat greeting; `{name}` falls back to `there` |
+| `HERO_SUBTITLES` | 8 lines | Random welcome/hero subtitle, chosen once per new chat |
+| `THINKING_LINES` | 5 lines | Rotating visitor thinking text when no custom message is set |
+| `THINKING_PRESETS` | 4 strings | Chips above the operator thinking textarea |
+| `MODEL_PROFILES` | chunk/interval settings | Standard, Concise, and Detailed reveal behavior |
+| `AVATAR_PALETTE` | 6 pairs | Deterministic initials avatar colors |
 | `DEFAULT_NOTICE` | Limited-infrastructure notice | Client fallback |
 | `NOTICE_PRESETS` | 8 strings | Mirrors server defaults |
 | `MIN_THINKING_MS` | `1200` | Minimum visible thinking time |
-| `MAX_IMAGE_BYTES` | 4 MiB | Pre-upload image cap |
+| `MAX_IMAGE_BYTES` | 4 MiB | Pre-upload image cap, reused by profile photos |
 | `SAFE_IMAGE`, `IMAGE_TYPE` | regex | Data-URL whitelist and MIME check |
 | `ICONS` | SVG path data | `copy`, `retry`, `up`, `down`, `edit`, `pin`, `archive`, `trash`, `link` |
 
-API routes are inline string literals at their call sites, not constants. There are 30 distinct endpoints used by the client; the complete inventory is in [ARCHITECTURE.md](ARCHITECTURE.md#http-api).
+API routes are inline string literals at their call sites, not constants.
 
 ## Cached DOM references
 
-`els` is a flat snapshot of `document.getElementById(...)` taken at startup. A missing or renamed ID makes the corresponding value `null`, and `bindEvents()` will throw, aborting the entire app. Treat every ID in `index.html` as a hard contract.
+`els` is a flat snapshot of `document.getElementById(...)` taken at startup. A missing or renamed ID makes the corresponding value `null`, and `bindEvents()` will throw. Treat every ID in `index.html` as a hard contract; every `$('...')` reference must have exactly one matching ID.
 
 Groups:
 
-- **Shell:** `app-shell`, `main`, `sidebar`, `sidebar-toggle`, `mobile-menu`, `scrim`
-- **Sidebar:** `new-chat`, `search`, `search-button`, `visitor-filter-wrap`, `visitor-filter`, `new-operator-chat`, `claim-next`, `conversation-groups`, `sidebar-empty`, `archive-toggle`, `theme-button`, `settings-button`, `profile-button`, `profile-avatar`, `profile-name`, `profile-sub`
-- **Header/topbar actions:** `conversation-title`, `conversation-subtitle`, `operator-badge`, `claim-chip`, `topbar-search`, `topbar-archive`, `topbar-archive-label`, `topbar-claim-next`, `topbar-notifications`, `topbar-theme`, `topbar-settings`, `topbar-profile`, `model-button`, `model-label`, `share-button`, `more-button`
-- **Quickbar (narrow screens):** `quickbar`, `quick-search`, `quick-archive`, `quick-claim-next`, `quick-notifications`, `quick-theme`, `quick-settings`, `quick-profile`
-- **Chat:** `notice`, `notice-text`, `transcript-wrap`, `transcript`, `welcome`, `welcome-title`, `welcome-subtitle`, `suggestions`, `message-list`, `scroll-bottom`, `composer-error`, `claim-note`, `paused-bar`, `paused-resume`
-- **Profile view:** `profile-view`, `profile-close`, `profile-view-title`, `profile-view-sub`, `profile-view-name`, `profile-view-session`, `profile-role-card`, `profile-view-role`, `profile-token-card`, `profile-view-token`, `profile-view-theme`, `profile-open-settings`, `profile-use-other-name`, `profile-sign-out`
-- **Settings view:** `settings-view`, `settings-close`, `settings-theme`, `settings-text-size`, `settings-density`, `settings-view-mode`, `settings-model`, `settings-operator-group`, `settings-notify-sounds`, `settings-notify-enable`, `settings-copy-id`, `settings-operator-accounts-row`, `settings-operator-accounts`, `settings-session-action-label`, `settings-session-action`, `settings-note`
+- **Shell:** `app-shell`, `main`, `sidebar-toggle`, `mobile-menu`, `sidebar-scrim`
+- **Sidebar:** `new-chat`, `search`, `search-button`, `visitor-filter-wrap`, `visitor-filter`, `queue-filter-wrap`, `queue-filter`, `claim-next`, `conversation-groups`, `sidebar-empty`, `archive-toggle`, `operator-stats`, `stat-pending`, `stat-unclaimed`, `stat-answered-today`, `stat-avg-reply`, `settings-button`, `profile-button`, `profile-avatar`, `profile-name`, `profile-sub`
+- **Topbar:** `conversation-title`, `conversation-subtitle`, `operator-badge`, `claim-chip`, `topbar-thinking`, `topbar-notice`, `topbar-claim-next`, `model-button`, `model-label`, `share-button`, `more-button`
+- **Chat:** `notice-text`, `transcript-wrap`, `transcript`, `welcome`, `welcome-title`, `welcome-subtitle`, `suggestions`, `message-list`, `scroll-bottom`, `composer-error`, `claim-note`
+- **Profile view:** `profile-view`, `profile-close`, `profile-view-title`, `profile-view-sub`, `profile-view-avatar`, `profile-change-photo`, `profile-remove-photo`, `profile-photo-input`, `profile-view-name`, `profile-view-session`, `profile-role-card`, `profile-view-role`, `profile-token-card`, `profile-view-token`, `profile-view-theme`, `profile-open-settings`, `profile-use-other-name`, `profile-sign-out`, `profile-clear-device`
+- **Settings view:** `settings-view`, `settings-close`, `settings-theme`, `settings-text-size`, `settings-density`, `settings-view-mode`, `settings-model`, `settings-notify-sounds`, `settings-browser-notify-row`, `settings-notify-enable`, `settings-quick-replies-group`, `settings-quick-replies`, `settings-quick-replies-save`, `settings-copy-id`, `settings-operator-accounts-row`, `settings-operator-accounts`, `settings-session-action-label`, `settings-session-action`, `settings-clear-device`, `settings-note`
 - **Composer:** `composer-form`, `attachments`, `composer-box`, `composer-drop`, `composer-area`, `attach-button`, `file-input`, `draft`, `send-button`, `send-icon`, `send-label`, `composer-model`, `composer-mode`
-- **Landing:** `landing`, `hero-lockup`, `hero-mark`, `composer-slot`, `suggestions-slot`
+- **Landing:** `landing`, `hero-lockup`, `hero-mark`, `hero-title`, `hero-subtitle`, `composer-slot`, `suggestions-slot`
 - **Gates:** `visitor-gate`, `register-form`, `username`, `register-error`, `register-button`, `admin-gate`, `admin-form`, `admin-key`, `admin-error`, `admin-button`
-- **Overlays:** `modal`, `modal-title`, `modal-help`, `modal-input`, `modal-textarea`, `modal-extra`, `modal-error`, `modal-cancel`, `modal-primary`, `lightbox`, `lightbox-image`, `lightbox-close`
-- **Feedback:** `toast`, `announcer`
+- **Overlays and feedback:** `modal`, `modal-panel`, `modal-title`, `modal-help`, `modal-input`, `modal-textarea`, `modal-extra`, `modal-error`, `modal-cancel`, `modal-primary`, `lightbox`, `lightbox-image`, `lightbox-close`, `toast`, `announcer`
+
+Removed action surfaces: there is no mobile quickbar, no sidebar Theme foot button, no `#new-operator-chat`, and no topbar search/archive/settings/profile/notifications/theme controls. Search and archive stay in the sidebar; Settings and Profile stay in the sidebar foot. Theme is only changed through `#settings-theme`.
 
 Three composer nodes are deliberately separate: `#composer-drop` owns drag/drop listeners, `#composer-box` gets the `is-dragging` class, and `#composer-area` is the form footer that moves during the landing animation. Never merge them.
 
 ## State model
 
-`state` is a single object. It is never reset wholesale; scoped resets happen in `newChat()`, `selectConversation()`, `resetVisitor()`, and `forgetAdminKey()`.
+`state` is a single object. It is never reset wholesale; scoped resets happen in `clearChatState()`, `selectConversation()`, `resetVisitor()`, and `forgetAdminKey()`.
 
 | Area | Fields |
 |---|---|
-| Identity | `theme`, `textSize`, `density`, `userId`, `username`, `adminKey`, `adminIdentity`, `ready` |
-| Navigation | `model`, `view` (`active`/`archived`), `search`, `visitorFilter`, `collapsedUserGroups`, `needsRestore` |
+| Identity and prefs | `theme`, `textSize`, `density`, `userId`, `username`, `adminKey`, `adminIdentity`, `avatar`, `notifySounds`, `ready` |
+| Navigation | `model`, `view` (`active`/`archived`), `search`, `visitorFilter`, `queueFilter`, `collapsedUserGroups`, `needsRestore` |
 | Conversation data | `conversations`, `activeId`, `messages`, `byId`, `scrollPositions` |
-| Message lifecycle | `knownIds`, `newMessageIds`, `animatedMessageIds`, `pendingIds`, `pendingVisual`, `thinkingSince`, `timers`, `msgNodes`, `reveal`, `replaceTarget`, `awaitingMessages` |
-| Composer | `sending`, `attachments`, `stickToBottom`, `thinkingText` |
+| Message lifecycle | `knownIds`, `newMessageIds`, `animatedMessageIds`, `pendingIds`, `pendingVisual`, `imageGenerating`, `thinkingSince`, `timers`, `msgNodes`, `reveal`, `replaceTarget`, `awaitingMessages` |
+| Thinking/reveal | `thinkingText`, `thinkingCustom`, `randomThinking`, `thinkingCycleTimer`, `responseStage`, `responseStageTimer`, `responseStageDoneTimer`, `greeting`, `elapsedTimer` |
+| Composer | `sending`, `attachments`, `stickToBottom`, `lastAiGenImage` |
 | Layout/UI | `emptyLayout`, `layoutToken`, `activePanel`, `menu`, `menuTimer`, `modal`, `modalCloseTimer`, `lastFocus`, `toastTimer`, `toastAction` |
 | Loading guards | `loadingList`, `refreshing` |
-| Notifications | `notifiedPendingIds`, `pendingBaselineReady`, `pendingPolling`, `notifySounds`, `audioCtx` |
+| Notifications | `notifiedPendingIds`, `pendingBaselineReady`, `pendingPolling`, `audioCtx` |
 | Claims | `activeClaim`, `activeClaimOther`, `claimBusy`, `heartbeatBusy` |
-| Admin settings | `adminSettings`, `adminSettingsLoaded` |
+| Operator data | `quickReplies`, `stats`, `statsLoading`, `adminSettings`, `adminSettingsLoaded` |
+| Events | `eventSource`, `eventSourceKey`, `eventReconnectTimer`, `eventBackoff` |
 
-IDs are consistently normalized with `String(...)`; `state.activeId` is always a string. `adoptMessages` (`:896-899`) rebuilds `byId` keyed by `String(id)` and filters only on `m.id !== undefined`.
+IDs are consistently normalized with `String(...)`; `state.activeId` is always a string. `adoptMessages()` rebuilds `byId` keyed by `String(id)` and filters only on `m.id !== undefined`.
 
 ### localStorage
 
-Helpers wrap `getItem`/`setItem`/`removeItem` in `try/catch` and silently no-op when storage is unavailable.
+Helpers wrap `getItem`/`setItem`/`removeItem` in `try/catch` and silently no-op when storage is unavailable. Storage writes are best effort; a failed photo save shows a toast instead of crashing.
 
 | Key | Written by | Effect |
 |---|---|---|
 | `neptune.userId`, `neptune.username` | `register()` | Visitor stays identified on this device |
 | `neptune.adminKey` | `setAdminSession()` | Operator token restored on this device |
-| `neptune.theme` | theme controls / settings | Applied before first paint |
+| `neptune.theme` | Settings theme select only | Applied before first paint |
 | `neptune.sidebarCollapsed` | `setCollapsed()` | Only honored above 720 px |
-| `neptune.notifySounds` | notification controls / settings | Sound preference |
-| `neptune.textSize` | settings | `normal` or `large` text scale |
-| `neptune.density` | settings | `comfortable` or `compact` spacing |
+| `neptune.notifySounds` | Settings sounds checkbox | Sound preference for all users |
+| `neptune.textSize` | Settings text-size select | `normal` or `large` text scale |
+| `neptune.density` | Settings spacing select | `comfortable` or `compact` spacing |
+| `neptune.avatar` | Profile photo change/remove | Cropped 128×128 JPEG data URL; initials are used when absent |
+| `neptune.quickReplies` | Settings quick replies / save-draft modal | Operator-only JSON array, max 20 replies of 500 characters |
+| `neptune.queueFilter` | Queue filter select | Operator-only queue view |
+
+Draft keys matching `/^neptune\..*[Dd]raft/` are removed by the visitor clear-device flow. `state.lastAiGenImage` is memory-only and is never written to localStorage.
 
 There are no cookies. Clearing site data or switching browsers means registering again.
 
-## Bootstrap sequence (`:2493-2523`)
+## Bootstrap sequence
 
-1. Set `body.is-operator` from `IS_OPERATOR`.
-2. Apply sidebar collapsed state and theme; register the `prefers-color-scheme` change listener.
-3. Bind all listeners and both intervals in `bindEvents()`.
-4. Build the landing hero with `setEmptyLayout(true)`; install the hero fallback `useHeroMark()`.
-5. Render suggestion chips with `renderSuggestions()`.
+1. Bind listeners and intervals in `bindEvents()`.
+2. Set `body.is-operator` from `IS_OPERATOR`.
+3. Apply theme, text size, spacing, collapsed sidebar, and model presentation.
+4. Choose a random greeting once; render suggestion chips.
+5. Install the hero fallback `useHeroMark()`.
 6. Branch on mode:
    - Operator: show `admin-gate`, hide visitor gate and app shell. If a token is stored, `resolveAdminSession()` validates it via `GET /api/admin/identity`.
    - Visitor: if `userId` stored, `startChat()` immediately; otherwise keep the app shell hidden and focus the name field.
-7. `startChat()` sets `ready = true`, filler text, notice text, composer sizing, then loads conversations and the public notice.
+7. `startChat()` sets `ready = true`, chooses a greeting, applies display/model presentation, refreshes local avatars, renders Profile/Settings, sizes the composer, then loads conversations, the public notice, and operator stats.
 
-`openSharedConversation()` reads `?c=` and is called after fresh registration/login, but deliberately **not** on the stored-session restore path. `restoreInitialConversation()` returns early when `?c` is present.
+`openSharedConversation()` reads `?c=` after fresh registration/login. `restoreInitialConversation()` returns early when `?c` is present.
 
-## API wrapper (`:216-236`)
+## API wrapper
 
 ```js
 api(path, options)
@@ -132,54 +148,95 @@ api(path, options)
 
 ## Conversation and message flow
 
-- `loadConversations()` fetches `/api/admin/conversations` or `/api/conversations?userId=…`, merges or replaces `state.conversations`, renders the sidebar, updates the header, and once tries `restoreInitialConversation()`.
-- `renderSidebar()` → `renderVisitorFilter()` (operator only) → `renderUserGroups()` → `conversationRow()` for each. Groups are keyed by visitor name, collapsible, and show a count. Pinned items are grouped separately only in the active view.
+- `loadConversations()` fetches `/api/admin/conversations` or `/api/conversations?userId=…`, renders the sidebar, updates the header, and once tries `restoreInitialConversation()`.
+- `renderSidebar()` shows operator stats/visitor filter/queue filter only for operators. The queue filter uses `conv.pending` and `claim.identityId`: `pending` and `unclaimed` keep only pending conversations, `mine` keeps claims matching the current identity, and `all` shows everything. Filtered pending lists sort oldest-updated first; other views sort newest-first.
+- `renderUserGroups()` groups operator conversations by visitor name and supports collapsing.
+- `conversationRow()` now has an actions menu in both modes. `conversationMenu()` includes Rename, Pin/Unpin, Archive/Restore, Copy link, Export transcript, and Delete; operator rows also include ban/notice/claim controls through `operatorMenuItems()`.
 - `selectConversation()` saves scroll position, clears per-conversation collections, loads messages, and triggers a claim in operator mode.
 - `refreshMessages()` polls for changes, calls `handleAnswer()` for newly answered assistant messages, and re-renders.
 - `sortMessages()` copies before sorting ascending by `timeValue(createdAt)`; it relies on stable `Array.sort` to keep server order for equal timestamps.
-- `renderMessages()` rebuilds every message node, maintains `msgNodes`, applies markdown via `window.NeptuneMarkdown.renderInto`, and applies the visitor-only left alignment through CSS.
-- `groupFor()` uses `dayStart(...).getTime()` — a **number** used in a rounded day-difference calculation. Keep it numeric.
+- `renderMessages()` rebuilds every message node, maintains `msgNodes`, applies markdown via `window.NeptuneMarkdown.renderInto`, starts/stops the elapsed timer, and applies left/right alignment through CSS.
 
-### Answer reveal
+### Message alignment and avatars
 
-`handleAnswer()` only reacts to assistant messages that are no longer pending, have text, were previously pending, and are not in `knownIds`. It waits at least `MIN_THINKING_MS` (1200 ms), then runs a typewriter reveal unless reduced motion is requested. While revealing, `state.reveal` makes the Send button a **Stop** control; this takes precedence over claim blocking. `pendingVisual` suppresses the thinking dots during reveal.
+- Assistant messages render on the left with the Neptune mark in a circular left rail. The stack sits to its right.
+- User messages render on the right with the user avatar in a circular right rail. The stack sits to its left and right-aligns.
+- Notices span the transcript with no avatar and no bubble centering.
+- The grid uses `28px minmax(0, 1fr)` on desktop and `24px minmax(0, 1fr)` on phones, with `min-width: 0` and `overflow-wrap: anywhere` to prevent horizontal overflow.
+- Initials avatars use the first uppercase letter and a deterministic color from `AVATAR_PALETTE`. Operators viewing visitor messages use `message.username` or the conversation username. Visitors only ever see their own initials/photo and the Neptune mark.
+- The AI avatar is always `assets/neptune-mark.png`; profile photos never replace it.
 
-### Message alignment and AI Gen images
+### Answer reveal and pending states
 
-- Normal user messages render on the left. Assistant/AI messages render on the right, including the avatar/stack layout. Notices span the transcript. This applies in both visitor and operator modes.
-- Assistant messages with `kind: 'ai-gen'` show a small `AI Gen` label in the message head. Assistant image attachments render in the same message body as images.
-- Operator file attachments are processed before upload: `readImage()` loads the file, `watermarkImage()` draws the original image onto a canvas and adds a visible solid "NEPTUNE AI" / "AI GEN" label, then the data URL is stored in `state.attachments` with `aiGen: true`. The watermark has no shadow/glow and uses solid fills/strokes only.
-- Visitor attachments remain plain images and do not get the AI Gen label. Operators can attach images to replies, replacements, and proactive sends; `sendOperator()` includes `images` in reply payloads.
+`handleAnswer()` only reacts to assistant messages that are no longer pending, have text, and were previously pending in the current view. It waits at least `MIN_THINKING_MS` (1200 ms), then runs a model-specific reveal unless reduced motion is requested. While an answer is revealing, Send stays disabled with the label `Receiving`; visitors have no pause, stop, or cancel action.
 
-### Visitor response stages
+Reveal profiles:
 
-`state.responseStage` drives visitor-visible text in `#composer-mode` and the pending assistant's `.thinking__text`: `Question received` → `Thinking` → `Answer arriving` → `Done`. A successful visitor send sets `received`; a ~700 ms timer advances to `thinking`; `answer` events and `handleAnswer()` set `arriving`; reveal completion or reduced-motion completion sets `done`, then clears it. When set, the operator's `thinkingText` is the text for the `Thinking` stage. Stages are visitor-only and never include operator names. Reveal `Stop` still takes precedence over the Send state.
+- **Standard:** roughly `length / 70` characters per step and a 22 ms base interval with ±30% jitter.
+- **Concise:** roughly `length / 34` characters per step and a 10 ms base interval, so the total reveal is shorter.
+- **Detailed:** roughly `length / 110` characters per step, a 40 ms base interval, and an extra 40–110 ms pause every 6–10 steps.
+
+`applyModelPresentation()` adds `model-standard`, `model-concise`, or `model-detailed` to the body and `data-model` to `#transcript`. Pending indicators follow the model: Standard uses three pulsing dots, Concise uses one blinking caret, Detailed uses slower staggered dots. Each animation step is at or below 360 ms. Reduced motion renders the full text immediately and disables the indicators.
+
+Operator image replies pass through a 600–1800 ms `imageGenerating` phase before the image appears; reduced motion skips that wait. While any pending/generating bubble is visible, `.thinking__elapsed` shows seconds since the placeholder `createdAt`. One interval updates it each second; answer completion, conversation switch, and panel changes stop it.
+
+### Thinking text and presets
+
+- `state.thinkingCustom` is derived from the raw server `thinkingText`; custom text is shown exactly.
+- Without custom text, `startThinkingCycle()` picks a random line every 2400–3200 ms and updates both the pending bubble and `#composer-mode` through `syncResponseStageUi()`. It stops as soon as no pending reply exists.
+- The operator topbar **Thinking** button opens the existing `setThinkingMessage()` flow. The modal uses a textarea with four preset chips above it, keeps the 140-character limit, and resets when submitted empty.
+- The operator topbar **Notice** button opens the existing `noticeModal()` flow. Notices remain server-side messages rendered as full-width rows.
+
+### New-chat greeting
+
+`chooseGreeting()` picks one of eight name-aware greeting lines and one of eight subtitle lines. `state.username` falls back to `there`. The choice is applied to both the welcome block and the landing hero by `applyGreetingText()`, which returns early while a conversation is active so the text does not change mid-chat. A new visitor chat calls `clearChatState()` and chooses a fresh pair.
+
+### Images and watermark
+
+- Chat image CSS is `width: auto; height: auto; max-width: min(100%, 420px); max-height: 420px; object-fit: contain` with a thin border and small radius. Clicking opens the lightbox; alt text remains `Attached image`.
+- Composer previews stay compact at 62×48 px (76×64 px on coarse pointers).
+- Operator attachments are watermarked in `watermarkImage()`: the source image is drawn to a canvas, then `assets/neptune-mark.png` is tinted twice and drawn at bottom-right as a 1 px dark offset followed by the white mark. Logo size is 15% of the smaller image dimension, clamped to 28–96 px, with proportionally small padding. There is no box, text, shadow, glow, or gradient. PNG output is rechecked against `MAX_IMAGE_BYTES`; a failed logo load or oversized result rejects with `Could not prepare that image.`
+- The last operator-sent image is stored only in `state.lastAiGenImage`. **More → Reuse last AI Gen image** adds one attachment with `aiGen: true`; nothing base64 is persisted.
 
 ## Composer
 
-`sendMessage()` ensures a conversation exists (creating one when needed), validates text/images, posts to the visitor or operator endpoint, and clears the composer. Operator replies go through `sendOperator()` which can post a new answer, replace an existing one, or send a proactive message via `/api/admin/send`. On a 409 with a claim, the client adopts the claim and updates the UI instead of showing an error toast.
+`sendMessage()` ensures a conversation exists for visitors, validates text/images, and posts to the visitor or operator endpoint, then clears the composer. Operator replies go through `sendOperator()` and can answer a pending question, replace an existing answer, or send a proactive message via `/api/admin/send`. On a 409 with a claim, the client adopts the claim and updates the UI instead of showing an error toast.
+
+An operator with no active conversation cannot create one: the sidebar New chat button is hidden and both the button handler and `sendMessage()` toast exactly `Open a visitor chat first.`
 
 ### One pending reply per conversation (visitors)
 
-`visitorHasPendingReply()` checks the active conversation's `state.messages` for an assistant message with `pending === true`, mirroring the server's guard. While it is true, `#send-button` is disabled with label `Waiting` and aria-label `Waiting for the current reply before sending another message`, even when the draft has content; the visitor can keep typing and attaching but Enter, submit, and click all early-return with the same inline `#composer-error` message and no API call. This is per conversation: switching to another chat with no pending reply restores Send. There is deliberately no visitor cancel/stop-generation control — visitors wait for the reply rather than cancelling it, avoiding a race with operator claims. Reveal playback still takes precedence (`Stop`), and operator claim blocking is unchanged. `renderMessages()` also calls `updateSendState()`, so the disabled state clears as soon as polling (`refreshMessages()`) sees the answer resolve; the reveal `Stop` control is preserved throughout. Custom `thinkingText` is untouched: it remains the thinking/composer-mode label.
+`visitorHasPendingReply()` checks the active conversation's `state.messages` for an assistant message with `pending === true`, mirroring the server's guard. While true, Send is disabled with label `Waiting`; submit, Enter, and click all early-return with the same inline `#composer-error` message and no API call. The visitor can keep typing and attaching. Switching chats restores Send when that chat has no pending reply. While an answer is revealing, Send stays disabled with label `Receiving` and submissions show a wait toast. Custom thinking text is untouched.
 
-Attachments are read as data URLs with `readImage()`, capped at 4 MiB and filtered by `IMAGE_TYPE`; `safeImage()` re-checks the data-URL whitelist at render time and in the lightbox. Do not weaken these regexes.
+Attachments are read as data URLs with `readImage()`, capped at 4 MiB, and filtered by `IMAGE_TYPE`; `safeImage()` re-checks the data-URL whitelist at render time and in the lightbox.
 
-## Polling (`:2482-2488`)
+## Operator controls
+
+- **Topbar:** compact Thinking, Notice, and Claim next buttons appear only for operators; the sidebar also keeps Claim next. The rest of the topbar is title/subtitle, model, share, and more. No duplicate theme/search/settings/profile/notifications buttons remain.
+- **Sidebar stats:** `renderStats()` fills Pending, Unclaimed, Answered today, and Avg reply from `GET /api/admin/stats`. Average seconds render as `18s`, or `—` when unavailable. Stats load on operator ready, after replies/sends, and alongside each pending poll.
+- **Queue filter:** compact operator-only select with All / Pending / Unclaimed / Mine. It reads `pending` and `claim` from `/api/admin/conversations`, compares `claim.identityId` with the current identity, and persists the choice to `neptune.queueFilter`. There is no second sort control.
+- **Quick replies:** operator-only Settings textarea, one reply per line, max 20 replies of 500 characters. **More** lists saved replies; clicking inserts at the draft cursor and focuses the composer. **Save current draft as quick reply…** appears when the draft is non-empty. With no saved replies, the menu opens Settings.
+- **Export transcript:** available from the conversation menu in both modes. `transcriptMarkdown()` skips pending placeholders, writes notices as blockquotes, images as `[image]`, and downloads `neptune-<slug>.md` through a Blob/object URL that is revoked after the click.
+- **More menu:** rare or destructive actions only: copy link/ID, rename, export, replace/release/takeover claim, bans, banned names, notice settings, operator accounts, and quick-reply management. Thinking and Notice live in the topbar.
+
+## Profile and Settings
+
+- **Profile view:** avatar, name, session text, theme label, and session actions for both roles. Operators also see role/token status on this device. Profile photo changes use the same `MAX_IMAGE_BYTES` and `IMAGE_TYPE` checks, crop to a 128×128 JPEG, write `neptune.avatar`, update the sidebar avatar, and show quota/validation failures as toasts. Remove photo returns to initials.
+- **Settings view:** the single panel for theme, text size, spacing, conversation view, model, notification sounds, browser notifications (operators), quick replies (operators), and session actions. The limited-infrastructure notice remains visible in `#notice` and is mirrored in `#settings-note`.
+- **Clear this device:** uses the existing modal confirmation. Visitors lose `neptune.avatar`, `neptune.textSize`, `neptune.density`, `neptune.theme`, `neptune.notifySounds`, `neptune.sidebarCollapsed`, `neptune.queueFilter`, `neptune.userId`, `neptune.username`, and draft keys, then reload to the gate. Operators keep `neptune.adminKey` and `neptune.quickReplies` and lose only display preferences.
+- **Panels:** `setPanel()` hides transcript/composer/landing while a panel is open and restores chat layout on close. It stops the elapsed timer while a panel is open.
+
+## Polling and live events
 
 Every 2 seconds, if `ready`:
 
 - `refreshMessages()` when a conversation is active (every tick).
 - `loadConversations()` every third tick (~6 s).
-- `pollPending()` every tick in operator mode.
+- `pollPending()` every tick in operator mode, which also refreshes stats.
 
-Re-entrancy is guarded by `refreshing`, `loadingList`, and `pendingPolling`. Window `focus` and `visibilitychange` trigger immediate refreshes. A separate 15-second interval sends claim heartbeats.
+Re-entrancy is guarded by `refreshing`, `loadingList`, `pendingPolling`, and `statsLoading`. Window `focus` and `visibilitychange` trigger immediate refreshes. A separate 15-second interval sends claim heartbeats.
 
-## Live event streams
-
-`connectEventStream()` opens one `EventSource` after auth. Visitors use `/api/events?userId=<encoded>`; operators use `/api/admin/events?key=<encoded adminKey>` because `EventSource` cannot set headers. `handleEventStreamMessage()` treats `message` and `answer` as triggers for `refreshMessages()` plus `loadConversations()`; for an active visitor answer it also sets the `arriving` stage. `conversation` events refresh only the list. Operator `claim` events patch the conversation/claim state and refresh claim views.
-
-The existing polling interval remains as a fallback. Streams reconnect with backoff (1 s doubling to 10 s), skip duplicates by URL and `readyState`, close on sign-out/reset/`pagehide`, and reconnect on focus/visibility return. Never render claim identity to a visitor.
+`connectEventStream()` opens one `EventSource` after auth. Visitors use `/api/events?userId=<encoded>`; operators use `/api/admin/events?key=<encoded adminKey>` because `EventSource` cannot set headers. `message` and `answer` events refresh messages and the list; an active visitor answer also sets the `arriving` stage. `conversation` events refresh only the list. Operator `claim` events patch claim state and refresh claim views. Streams reconnect with backoff (1 s doubling to 10 s), skip duplicates by URL and `readyState`, and close on sign-out/reset/`pagehide`.
 
 ## Reply claims (operator only)
 
@@ -188,41 +245,34 @@ The existing polling interval remains as a fallback. Streams reconnect with back
 3. `updateClaimUI()` shows `#claim-chip` and `#claim-note`; `claimLabel()` returns `You’re replying` or `<name> is replying`. The sidebar row gets a `conv-claim` chip with `is-mine` when owned by the current identity.
 4. `activeClaimOther` disables Send with the label `Waiting` and aria-label `Waiting for the other operator to finish`. A hard guard in `sendMessage()` blocks sending too.
 5. `heartbeatClaim()` refreshes the claim every 15 seconds while it is still the active conversation.
-6. Claims are released on conversation switch, new chat, replace, successful reply, sign-out, `pagehide` (with `keepalive`), and via **More → Release reply claim…**. MAIN can release anyone's claim; others only their own.
+6. Claims are released on conversation switch, leaving an empty chat, replace, successful reply, sign-out, `pagehide` (with `keepalive`), and via More → Release reply claim… MAIN can release anyone's claim; others only their own.
 7. `syncClaimFromList()` reconciles claim data coming from `/api/admin/conversations` after each list load.
-8. MAIN-only override: when another identity holds the active claim, More → **Take over reply…** opens an in-app confirmation, force-releases that claim, then claims the reply as MAIN. The other operator sees MAIN's claim and is blocked by the normal polling path; there is no separate queue mechanism.
-9. `#claim-next` (operator-only) calls `POST /api/admin/claims/next`, selects the returned conversation, and adopts the returned claim directly. It must not call `claimPending()` again for that claim. A 404 shows `No pending replies right now.`
+8. MAIN-only override: when another identity holds the active claim, More → Take over reply… force-releases that claim, then claims it as MAIN. The other operator sees MAIN's claim and is blocked by the normal polling path.
+9. `#claim-next` and `#topbar-claim-next` both call `POST /api/admin/claims/next`, select the returned conversation, and adopt the returned claim directly. A 404 shows `No pending replies right now.`
 
 Do not remove the 409 handling or the release list: the server enforces the claim independently, so a stale client would otherwise get rejected replies.
 
-## Notifications (operator only)
+## Notifications
 
-- **Enable flow:** More → Enable notifications… opens an explanatory modal. `Notification.requestPermission()` is called from the primary click so it remains a user gesture. No `window.confirm` or `prompt`.
-- **Baseline:** the first successful `/api/admin/pending` response records every pending id in `notifiedPendingIds` and returns without alerting.
-- **New items:** later polls alert only for assistant messages that are still pending, have a new id, and were not authored by the current operator. The id is marked before the alert to avoid duplicates.
-- **Alerts:** an in-app toast (`New from <name>: <preview>`) with an **Open** action that selects the conversation, plus a Web Notification with `tag: messageId`, `icon: assets/neptune-mark.png`, and a click handler that focuses the window and selects the chat. Web Notification failures are swallowed so the toast still works.
-- **Sound:** optional offline WebAudio blip (640 → 880 Hz, ~0.18 s), toggled from More. No audio files.
+- Notification sounds are available to everyone in Settings and use an offline WebAudio blip (640 → 880 Hz, ~0.18 s). No audio files.
+- Browser notifications are operator-only and enabled from the Settings row. `Notification.requestPermission()` is called from the button click. There is no `window.confirm` or `prompt`.
+- The first successful `/api/admin/pending` response records every pending id in `notifiedPendingIds` and does not alert.
+- Later polls alert only for assistant messages that are still pending, have a new id, and were not authored by the current operator. The id is marked before the alert to avoid duplicates.
+- Alerts use a toast (`New from <name>: <preview>`) with an Open action that selects the conversation, plus a Web Notification with `tag: messageId` and the Neptune mark as icon. Web Notification failures are swallowed so the toast still works.
 - `resetNotificationState()` runs at sign-in/sign-out so a new operator does not inherit suppressed ids.
-
-## Profile, settings, and action surfaces
-
-- **Profile view**: `#profile-button`, `#topbar-profile`, and `#quick-profile` open the profile panel via `setPanel('profile')`. Visitors see their session name, local-session status, theme, and "Use another name". Operators see identity/role, token status on this device, and settings access. Operator identity is never rendered on visitor-visible message surfaces.
-- **Settings view**: `#settings-button`, `#topbar-settings`, and `#quick-settings` open `setPanel('settings')`. Settings are real controls, not a shallow menu: appearance (theme, text size, spacing), conversation view/archive, model, operator notification controls, and session actions. The limited-infrastructure notice remains visible in `#notice` and is mirrored in `#settings-note`.
-- **Visible action surfaces**: common actions are available from sidebar tools, topbar buttons, and a narrow-screen quickbar. Search, archive view, claim next (operators), notifications (operators), theme, settings, and profile are surfaced directly. The More menu keeps less-common or destructive actions: copy link/ID, rename/replace/release/takeover claim, thinking message, notices, bans, operator account management, and notification sound toggle.
-- **Panels**: `setPanel()` hides transcript/composer/landing while a panel is open and restores chat layout on close. It keeps the existing one-page shell and does not add routes.
 
 ## Menus, modals, toasts
 
 - `openMenu`/`closeMenu` manage `state.menu` and `menuTimer`; removal is animated for 180 ms, or immediate under reduced motion. Escape and outside pointerdown close menus; focus moves to the first item.
 - `openModal`/`closeModal` manage `state.modal` and a modal session token. Async content loaders check that the session still matches before rendering. `submitModal()` keeps the modal open when the handler returns `false`, and re-enables the button in `finally`. Close animation is 220 ms (0 ms under reduced motion).
-- More menu is for less-common/destructive operator or chat actions. Common actions are surfaced in sidebar/topbar/quickbar and profile/settings panels.
+- Thinking modal chips are moved before the textarea in the DOM while that modal is open, so visual and tab order both put the presets above the textarea. Other modals put `#modal-extra` back after the textarea.
 - `showToast()` replaces toast children, optionally stores an action runner in `state.toastAction`, and auto-hides after 2200 ms. The global click handler dispatches the stored action.
 
 ## Empty-chat landing
 
 `emptyLayoutWanted()` is true when there are no messages and no load in flight. `setEmptyLayout()` runs on every render and once at bootstrap:
 
-- **Empty:** moves the existing `#suggestions` into `#suggestions-slot` and `#composer-area` into `#composer-slot`; toggles `body.is-empty-chat`.
+- **Empty:** moves `#suggestions` into `#suggestions-slot` and `#composer-area` into `#composer-slot`; toggles `body.is-empty-chat`.
 - **Non-empty:** returns the nodes to `#welcome` and `main`, preserving the normal docked composer.
 - **FLIP:** captures the composer rect before and after the move, applies an inverse translate and reduced opacity, then clears inline styles on the next frames. `state.layoutToken` invalidates stale animations. FLIP is skipped for the initial render, reduced motion, and hidden shell.
 - Nodes are moved, never cloned, so focus, listeners, and form state survive the transition.
@@ -231,9 +281,37 @@ Do not remove the 409 handling or the release list: the server enforces the clai
 
 ## Theming and motion
 
-`applyTheme()` sets `data-theme` on `<html>` and updates the `theme-color` meta tag (`#171717` dark, `#FAFAF9` light). It also serves as the `prefers-color-scheme` listener.
+`applyTheme()` sets `data-theme` on `<html>` and updates the `theme-color` meta tag (`#171717` dark, `#FAFAF9` light). It also serves as the `prefers-color-scheme` listener. The only theme control is `#settings-theme`; Profile shows a read-only label.
 
-`reducedMotion()` checks `prefers-reduced-motion: reduce` and disables the FLIP, typewriter reveal, thinking-text animation, modal close delay, and menu exit animation. CSS independently zeroes transitions, animations, and transforms under the same query. Visual rules: neutral palette, no gradients, no shadows, no glow; blur only on menus and modal panels.
+`reducedMotion()` checks `prefers-reduced-motion: reduce` and disables the FLIP, typewriter reveal, image-generating delay, thinking-text animation, modal close delay, and menu exit animation. CSS independently zeroes transitions and animations under the same query.
+
+Visual rules: neutral palette, thin borders, flat surfaces, no gradients, no box-shadow, no text-shadow, no drop-shadow, no glow, no blobs. `backdrop-filter: blur(6px)` appears only on `.menu` and `.modal-panel`. Image contrast/inversion filters are used only to keep the existing lockup legible in dark themes. No new runtime dependencies are allowed.
+
+## Validation
+
+Run these from the repository root. The checks are read-only; they do not start the real server or touch `data/`.
+
+```sh
+node --check public/assets/app.js
+node --check server.js
+python3 - <<'PY'
+import re, pathlib
+html = pathlib.Path('public/index.html').read_text()
+js = pathlib.Path('public/assets/app.js').read_text()
+ids = re.findall(r'\bid="([^"]+)"', html)
+refs = re.findall(r"\$\('([^']+)'\)", js)
+dup = sorted(x for x in set(ids) if ids.count(x) > 1)
+missing = sorted(set(refs) - set(ids))
+print(f'html_ids={len(ids)} html_unique={len(set(ids))}')
+print(f'js_refs={len(refs)} js_unique={len(set(refs))}')
+print(f'duplicate_ids={dup}')
+print(f'missing_refs={missing}')
+PY
+grep -nEi 'gradient|box-shadow|text-shadow|drop-shadow|glow|blob' public/assets/styles.css
+grep -n 'backdrop-filter' public/assets/styles.css
+```
+
+Expected results: both syntax checks exit `0`; `duplicate_ids` and `missing_refs` are empty; the forbidden-effects grep finds nothing and exits `1`; the backdrop-filter grep only reports `.menu` and `.modal-panel` declarations. Browser checks should be run against a copy of `server.js` and `public` in a temporary directory with a unique port and a temporary `ADMIN_KEY`, never the real `data/store.json`. Check 1280 px and 390 px for assistant-left/user-right geometry, no horizontal overflow, operator-only topbar actions, hidden operator New chat, stats, quick-reply insertion, export menu, image size, and elapsed timer.
 
 ## Invariants an AI editor must not break
 
@@ -247,46 +325,49 @@ Do not remove the 409 handling or the release list: the server enforces the clai
 8. Keep `dayStart(...).getTime()` numeric.
 9. Visitor requests carry `userId`; operator requests use `/api/admin/...` plus the header. Do not cross those scopes.
 10. Keep the `/api/register` exclusion in the 403 ban handler, or registration bans recurse.
-11. Preserve `MIN_THINKING_MS`, the pending/reveal pipeline, and the Stop control during reveal.
+11. Preserve `MIN_THINKING_MS` and the pending/reveal pipeline; do not add a visitor stop, pause, or cancel control.
 12. Preserve notification baseline semantics; do not replace them with a timestamp check.
 13. Preserve modal session guards and menu lifecycle timing.
-14. Keep image validation and the lightbox whitelist intact.
+14. Keep image validation, the lightbox whitelist, and the watermark failure message intact.
 15. Keep scroll thresholds distinct: 120 px for `stickToBottom`, 240 px for the scroll-to-bottom button.
-16. Keep validation limits aligned with the server: thinking ≤140, notice ≤500, public notice ≤300, ≤24 presets of ≤500, name ≤40.
-17. UI strings are exact where tests may depend on them: `You’re replying` (curly apostrophe), `Neptune AI / <model>`, and share links `origin + (/admin|/) + '?c=' + id`.
-18. Keep the visitor single-pending-reply guard: `Waiting` + disabled Send (except during reveal `Stop`), an inline error with no API call on submit, and refresh of the state via `renderMessages()`. Never add a visitor cancel action for pending questions.
+16. Keep validation limits aligned with the server and client contracts: thinking ≤140, notice ≤500, public notice ≤300, ≤24 presets of ≤500, quick replies ≤20 of ≤500, name ≤40.
+17. UI strings are exact where tests may depend on them: `Open a visitor chat first.`, `Could not prepare that image.`, `You’re replying` (curly apostrophe), `Neptune AI / <model>`, and share links `origin + (/admin|/) + '?c=' + id`.
+18. Keep the visitor single-pending-reply guard: Waiting + disabled Send (and Receiving while an answer reveals), an inline error with no API call on submit, and refresh through `renderMessages()`. Never add a visitor cancel, pause, or stop action for pending questions or reveals.
 19. Polling is the fallback, not the only update path. Keep `connectEventStream()` working for both roles and keep visitor streams free of claim identity data.
 20. `syncResponseStageFromState()` must still call `updateComposerMode()` in operator mode; visitor stages must remain Neptune-branded and respect custom `thinkingText`.
+21. Keep assistant-left/user-right alignment at desktop, tablet, and phone widths with no horizontal overflow.
+22. Keep `state.lastAiGenImage` in memory only; never persist base64 image data to localStorage.
+23. Keep the limited-infrastructure notice visible in `#notice` for both roles.
 
 ## DOM reference
 
-`index.html` is one shell plus overlays. Key structure:
+`index.html` is one shell plus overlays:
 
 ```text
 #app-shell
-├── #sidebar                         brand, collapse, new chat, search, filter,
-│   ├── #new-operator-chat           operator-only
+├── #sidebar                         brand, collapse, new chat, search, filters,
 │   ├── #claim-next                  operator-only claim next pending
-│   ├── #conversation-groups         JS-generated visitor groups
-│   └── #theme-button #settings-button #profile-button
+│   ├── #operator-stats              operator-only stats
+│   ├── #conversation-groups         JS-generated groups/rows
+│   └── #settings-button #profile-button
 ├── #sidebar-scrim                   mobile drawer overlay
 └── #main
     ├── header.topbar                title/subtitle, operator badge, claim chip,
-    │                                visible action buttons, model, share, more
+    │                                operator Thinking/Notice/Claim next,
+    │                                model, share, more
     ├── #notice / #notice-text       limited-infrastructure notice, always visible
-    ├── #quickbar                    narrow-screen quick actions
     ├── #profile-view                profile panel (hidden by default)
-    ├── #settings-view               settings panel (hidden by default)
+    ├── #settings-view               single settings panel (hidden by default)
     ├── #transcript-wrap             transcript, welcome, suggestions, message list, scroll button
-    ├── #composer-area               composer error, claim note, paused bar, form, attachments
-    └── #landing                     hero logo, composer slot, suggestions slot
+    ├── #composer-area               composer error, claim note, form, attachments
+    └── #landing                     hero logo/title/subtitle, composer slot, suggestions slot
 
 #toast  #announcer  #visitor-gate  #admin-gate  #modal  #lightbox
 ```
 
-Static elements hidden by default include: `#visitor-filter-wrap`, `#new-operator-chat`, `#claim-next`, `#sidebar-empty`, `#sidebar-scrim`, `#operator-badge`, `#claim-chip`, `#topbar-claim-next`, `#topbar-notifications`, `#quick-claim-next`, `#quick-notifications`, `#profile-role-card`, `#profile-token-card`, `#profile-sign-out`, `#settings-operator-group`, `#settings-operator-accounts-row`, `#profile-view`, `#settings-view`, `#scroll-bottom`, `#composer-error`, `#claim-note`, `#paused-bar`, `#attachments`, `#file-input`, `#hero-mark`, `#hero-title`, `#hero-subtitle`, `#toast`, `#register-error`, `#admin-gate`, `#admin-error`, `#modal`, `#modal-input`, `#modal-textarea`, `#modal-error`, `#lightbox`.
+Static elements hidden by default include: `#visitor-filter-wrap`, `#queue-filter-wrap`, `#claim-next`, `#operator-stats`, `#sidebar-empty`, `#sidebar-scrim`, `#operator-badge`, `#claim-chip`, `#topbar-thinking`, `#topbar-notice`, `#topbar-claim-next`, `#settings-browser-notify-row`, `#settings-quick-replies-group`, `#settings-operator-accounts-row`, `#profile-role-card`, `#profile-token-card`, `#profile-sign-out`, `#profile-view`, `#settings-view`, `#scroll-bottom`, `#composer-error`, `#claim-note`, `#attachments`, `#file-input`, `#hero-mark`, `#hero-title`, `#hero-subtitle`, `#toast`, `#register-error`, `#admin-gate`, `#admin-error`, `#modal`, `#modal-input`, `#modal-textarea`, `#modal-error`, `#lightbox`.
 
-`[hidden] { display: none !important; }` (`styles.css:56`) is load-bearing for overlays. Never remove it.
+`[hidden] { display: none !important; }` is load-bearing for overlays. Never remove it.
 
 ### Body state classes
 
@@ -297,76 +378,4 @@ Static elements hidden by default include: `#visitor-filter-wrap`, `#new-operato
 | `is-drawer-open` | drawer handlers | Mobile sidebar drawer |
 | `is-empty-chat` | `setEmptyLayout()` / `setPanel()` | Shows landing when chat is empty and no panel is open |
 | `is-panel-open` | `setPanel()` | Hides transcript/composer/landing while profile or settings panel is open |
-
-JS-generated nodes contractually consumed by CSS:
-
-- Sidebar: `.group-label`, `.user-group`, `.user-group__head`, `.user-group__list`, `.conv-row`, `.conv-open`, `.conv-title`, `.conv-meta`, `.conv-claim`, `.conv-menu`.
-- Menus: `.menu[role=menu]`, `.menu__label`, `.menu__item`, `.menu__item--danger`.
-- Messages: `.msg`, `.msg--user`, `.msg--assistant`, `.msg--notice`, `.msg--enter`, `.msg__head`, `.msg__body`, `.msg__images`, `.thumb`, `.msg__actions`, `.thinking`, `.thinking__dots`, `.thinking__text`, `.action-btn`, `.preset-row`, `.ban-row`, `.operator-card`.
-
-## CSS reference
-
-### Tokens (`styles.css:3-52`)
-
-`:root` defines `--bg #FAFAF9`, `--sidebar #F3F3F1`, `--surface #FFFFFF`, `--surface-2 #F3F3F1`, `--line #E7E7E5`, `--ink #202020`, `--muted #777777`, `--accent #5B6B66`, `--accent-strong #3F4D48`, `--accent-soft rgba(91,107,102,0.08)`, `--danger #A8443C`, `--sidebar-w 268px`, `--radius 8px`, and `--ease cubic-bezier(0.22, 0.61, 0.36, 1)`. Dark values are set by `:root[data-theme="dark"]` and by `@media (prefers-color-scheme: dark)` for `data-theme="system"`. Fonts are system stacks; no external fonts or images in CSS.
-
-### Layout
-
-- `.app-shell` is a full-height flex row; `.sidebar` is a column with fixed `--sidebar-w`; `.main` is a flex column.
-- `.transcript-wrap` is `flex:1` with `.transcript` as the scroll container; `.transcript__inner` is capped at `760px`.
-- `.composer-area` is centered at the same `760px` width. In empty state it is moved into `#composer-slot`.
-- Overlay z-order: scrim 30, drawer 40, menu 60, gates 70, modal 75, toast 80, lightbox 90.
-- Breakpoints: 900 px (compact padding), 720 px (sidebar becomes drawer, mobile menu appears), 480 px (compact header, messages, composer, gate, hero).
-
-### Portrait and touch
-
-Beyond the width breakpoints, `(orientation: portrait) and (max-width: 720px)` makes the hero fluid (`--hero-w: min(216px, 58vw)`) and tightens landing/composer/chip spacing. `(max-height: 480px)` caps the hero at `min(180px, 34vh)`, compacts the topbar/notice, keeps the transcript scrollable, and keeps modals within `100dvh`.
-
-Under `(hover: none) and (pointer: coarse)`, interactive controls get at least 44×44 px tap targets, `touch-action: manipulation`, transparent tap highlight, and flat `:active` feedback. `.transcript`, `.landing`, `.panel-view`, and `.quickbar` use `overscroll-behavior: contain`. Safe-area variables derived from `env(safe-area-inset-*)` are applied to topbar, notice, sidebar foot, composer, landing, gates, modal, toast, lightbox, and panel views. Phone-width inputs use 16 px font to prevent iOS focus zoom. No swipe gestures are added.
-
-Narrow screens expose common actions through `.quickbar`; topbar icon/text actions collapse at smaller widths to avoid overflow.
-
-The keyboard is handled by the `100dvh` shell plus an intact `min-height:0` flex chain; there is no `visualViewport` tracker.
-
-### Operator and visitor scoping
-
-- `body:not(.is-operator)` hides operator-only claim/topbar/quickbar controls and claim notes.
-- Message alignment is consistent: `.msg--user` is left, `.msg--assistant` is right, `.msg--notice` spans the transcript. Do not reintroduce visitor-only right-aligned user bubbles.
-- Operator-only controls, claim chips, conversation menus, admin More-menu items, and pending polling are gated in JS, not only CSS. Operator identity must not appear on visitor-visible surfaces.
-
-### Assets and fallbacks
-
-`assets/neptune-lockup.png` is used in the sidebar and hero; `assets/neptune-mark.png` is the favicon, profile avatar, assistant avatar, notification icon, and hero fallback. Both lockup images are dark-on-transparent PNGs cropped with absolute positioning; dark mode inverts the lockup but not the mark. `useHeroMark()` swaps `#hero-lockup` for `#hero-mark` on load error or zero natural width.
-
-### Motion inventory
-
-Transitions (all `var(--ease)`):
-
-| Element | Property | Duration |
-|---|---|---|
-| `.sidebar` | width, flex-basis, transform | 220 ms |
-| `.user-group__chevron` | transform | 200 ms |
-| `.user-group__list` | grid-template-rows / opacity | 220 / 180 ms |
-| `.composer-area` | opacity / transform | 220 / 240 ms |
-| `.thinking__text` | opacity, transform | 180 ms |
-| `.menu` | opacity / transform | 180 / 220 ms |
-| `.modal-layer` | opacity | 200 ms |
-| `.modal-panel` | opacity / transform | 200 / 220 ms |
-
-Keyframes: `clusterIn` 240 ms for hero (0 ms delay), composer slot (40 ms), suggestions slot (80 ms); `messageIn` 240 ms for `.msg--enter`; `pulse` 220 ms for thinking dots with 0/70/120 ms delays.
-
-JS timers aligned with CSS: menu close 180 ms, modal close 220 ms, thinking-text swap 180 ms, typewriter 22 ms per chunk, minimum thinking 1200 ms, toast 2200 ms.
-
-Blur exists only on `.menu` and `.modal-panel` at `blur(6px)`. There are **no** gradients, box-shadows, text-shadows, glow, or blob effects.
-
-### Reduced motion
-
-`@media (prefers-reduced-motion: reduce)` (`styles.css:598-608`) zeroes the above transitions/animations and forces neutral opacity/transform. JS `reducedMotion()` independently disables FLIP, typewriter, thinking text animation, modal close delay, and menu exit. Keep both in sync when adding motion.
-
-## How to change the UI safely
-
-- Change one concern at a time. `app.js`, `styles.css`, and `index.html` are tightly coupled through IDs, body classes, and node relocation.
-- Add IDs to `index.html` **and** `els` if the code needs them.
-- For any new motion, stay within 180–320 ms, use `cubic-bezier(0.22, 0.61, 0.36, 1)`, avoid bounce/overshoot, and add a reduced-motion override.
-- Do not add gradients, box-shadows, text-shadows, glow, or extra blur.
-- After editing, run `node --check public/assets/app.js`, verify every referenced ID exists, then exercise both `/` and `/admin` in a browser, including an empty chat and a claimed pending reply.
+| `model-standard`, `model-concise`, `model-detailed` | `applyModelPresentation()` | Selects pending-indicator behavior |

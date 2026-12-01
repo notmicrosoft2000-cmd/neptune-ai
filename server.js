@@ -741,9 +741,10 @@ function optionalModel(value) {
 
 async function handleCreateConversation(req, res) {
   const body = await readJsonBody(req);
+  if (body.userId === 'operator') fail(403, 'Operators cannot create chats.');
   if (!isKnownUser(body.userId)) fail(400, 'Unknown userId');
   requireActiveUser(body.userId);
-  const username = body.userId === 'operator' ? 'You' : users.get(body.userId).username;
+  const username = users.get(body.userId).username;
   const conversation = makeConversation(body.userId, username, optionalTitle(body.title), optionalModel(body.model));
   conversations.set(conversation.id, conversation);
   persist();
@@ -1054,6 +1055,42 @@ async function handleAdminThinking(req, res) {
   broadcastEvent({ type: 'conversation', conversationId: conversation.id }, { conversationId: conversation.id });
 }
 
+function handleAdminStats(res) {
+  purgeExpiredClaims();
+  const dayStart = new Date();
+  dayStart.setHours(0, 0, 0, 0);
+  const startMs = dayStart.getTime();
+  let pending = 0;
+  let claimed = 0;
+  let answeredToday = 0;
+  let responseSum = 0;
+  let responseCount = 0;
+  for (const message of messages.values()) {
+    if (message.role !== 'assistant') continue;
+    if (message.pending) {
+      pending += 1;
+      if (getClaim(message.id)) claimed += 1;
+      continue;
+    }
+    if (!message.answeredAt) continue;
+    const answeredAt = Date.parse(message.answeredAt);
+    if (!Number.isFinite(answeredAt) || answeredAt < startMs) continue;
+    answeredToday += 1;
+    const createdAt = Date.parse(message.createdAt);
+    if (Number.isFinite(createdAt) && answeredAt >= createdAt) {
+      responseSum += answeredAt - createdAt;
+      responseCount += 1;
+    }
+  }
+  sendJson(res, 200, {
+    pending,
+    claimed,
+    unclaimed: Math.max(0, pending - claimed),
+    answeredToday,
+    averageResponseMs: responseCount ? Math.round(responseSum / responseCount) : null,
+  });
+}
+
 function handleAdminPending(res) {
   purgeExpiredClaims();
   const found = indexedValues(messages).filter((entry) => entry.value.role === 'assistant' && entry.value.pending);
@@ -1188,14 +1225,6 @@ async function handleAdminSend(req, res) {
   persist();
   sendJson(res, 200, { message: publicMessage(message) });
   broadcastEvent({ type: 'conversation', conversationId: conversation.id }, { conversationId: conversation.id });
-}
-
-async function handleAdminCreateConversation(req, res) {
-  const body = await readJsonBody(req);
-  const conversation = makeConversation('operator', 'You', optionalTitle(body.title), optionalModel(body.model));
-  conversations.set(conversation.id, conversation);
-  persist();
-  sendJson(res, 200, { conversation: publicConversation(conversation) });
 }
 
 function handleAdminListConversations(res) {
@@ -1390,6 +1419,10 @@ async function handleRequest(req, res) {
     requireAdmin(req, url);
     return handleAdminPending(res);
   }
+  if (pathname === '/api/admin/stats' && method === 'GET') {
+    requireAdmin(req, url);
+    return handleAdminStats(res);
+  }
   if (pathname === '/api/admin/reply' && method === 'POST') {
     const identity = requireAdmin(req, url);
     return handleAdminReply(req, res, identity);
@@ -1401,7 +1434,7 @@ async function handleRequest(req, res) {
   if (pathname === '/api/admin/conversations') {
     requireAdmin(req, url);
     if (method === 'GET') return handleAdminListConversations(res);
-    if (method === 'POST') return handleAdminCreateConversation(req, res);
+    if (method === 'POST') fail(403, 'Operators cannot create chats.');
   }
   if (pathname === '/api/admin/messages' && method === 'GET') {
     requireAdmin(req, url);
